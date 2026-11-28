@@ -396,6 +396,7 @@ class App:
                 self._hub = hc.HubClient(lan["hub_url"], lan["hub_fingerprint"], self.state_dir, box_name(cfg),
                                          identity=ident.try_load(self.state_dir), creds_file=hc.WEB_CREDS_FILE)
                 self._hub_key = key
+            self._hub.name = box_name(cfg)
             return self._hub
 
     def hub_call(self, method, path, body=None, timeout=15):

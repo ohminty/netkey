@@ -379,6 +379,8 @@ class LanDaemon:
             self.settings_mtime = mtime
             data = read_json(path, {}) or {}
             self.cfg = apply_overrides(self.base, data.get("settings", {}), None, log.warning)
+            if getattr(self, "hub", None) is not None:
+                self.hub.name = box_name(self.cfg)      # a GUI rename reaches the hub with the next call
             self.uplink_chosen = "network.uplink" in (data.get("settings") or {})
 
     def default_route(self):
@@ -1350,6 +1352,7 @@ class LanDaemon:
             self.hub = hc.HubClient(lan["hub_url"], lan["hub_fingerprint"], self.state_dir, box_name(self.cfg),
                                     identity=ident.try_load(self.state_dir))
             self.hub_key = key
+        self.hub.name = box_name(self.cfg)
         if self.party.role == "standalone":
             self.hub.adopt_identity()       # an older box's token moves to the permanent box ID between parties
         return self.hub

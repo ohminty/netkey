@@ -22,7 +22,7 @@ import statistics
 import struct
 import threading
 import time
-from urllib.parse import urlsplit
+from urllib.parse import quote, urlsplit
 
 from .store import read_json, write_json_atomic
 
@@ -126,6 +126,8 @@ class HubClient:
             headers = {"Content-Type": "application/json", "X-NetKey-Proto": str(PROTO)}
             if auth:
                 headers["Authorization"] = f"Bearer {self.token()}"
+                if self.name:                    # the hub keeps the box's name current with it (a GUI rename)
+                    headers["X-NetKey-Name"] = quote(self.name, safe="")
             conn.request(method, path, json.dumps(body) if body is not None else None, headers)
             r = conn.getresponse()
             data = json.loads(r.read() or b"{}")
