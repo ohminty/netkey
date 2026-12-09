@@ -157,14 +157,17 @@ def endpoint_str(host, port):
 
 
 def tunnel_input_rules(cfg, role, member_ids, ctrl_ids=None):
-    """Lines for the party namespace's inet input chain: what may arrive over wg-party.
+    """Lines for the party namespace's inet input chain: what may arrive over wg-party. They come before the chain's
+    conntrack accept, so the VXLAN rules here are the only way into port 4789.
     ctrl_ids: members that may still talk to the control port (a kicked member, to hear that it was kicked)."""
     if role == "host":
-        ips = [member_ip(cfg, m) for m in member_ids]
         ctrl = [member_ip(cfg, m) for m in (member_ids if ctrl_ids is None else ctrl_ids)]
-        rules = []
-        if ips:
-            rules.append(f'iifname "wg-party" ip saddr {{ {", ".join(ips)} }} udp dport {VX_PORT} accept')
+        # The kernel takes any VNI from any address on the VXLAN socket: without this a member could send frames
+        # under another member's VNI and they would enter the bridge through that member's port. WireGuard pins the
+        # source address to the member's key; these rules pin the VNI (VXLAN header bytes 4-6) to the address.
+        rules = [f'iifname "wg-party" ip saddr {member_ip(cfg, m)} udp dport {VX_PORT} @th,96,24 {vni(m)} accept'
+                 for m in member_ids]
+        rules.append(f'iifname "wg-party" udp dport {VX_PORT} counter drop')
         if ctrl:
             rules.append(f'iifname "wg-party" ip saddr {{ {", ".join(ctrl)} }} tcp dport {CTRL_PORT} accept')
         rules.append(f'iifname "wg-party" ip saddr {join_ip(cfg)} tcp dport {CTRL_PORT} accept')
@@ -172,6 +175,7 @@ def tunnel_input_rules(cfg, role, member_ids, ctrl_ids=None):
         return rules
     if role == "member":
         return [f'iifname "wg-party" ip saddr {host_ip(cfg)} udp dport {VX_PORT} accept',
+                f'iifname "wg-party" udp dport {VX_PORT} counter drop',
                 f'iifname "wg-party" ip saddr {host_ip(cfg)} icmp type echo-request limit rate 5/second accept']
     return []
 

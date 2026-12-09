@@ -11,6 +11,7 @@ The party namespace has no route to the home LAN, dial-in clients or the Pi; it 
 only when lan.share_internet is on. Root never opens the SQLite DB: GUI settings come from settings.json.
 """
 import collections
+import hashlib
 import ipaddress
 import queue
 import json
@@ -99,6 +100,18 @@ def addresses(cfg):
         "transit": str(transit), "transit_main": str(list(transit.hosts())[0]),
         "transit_ns": str(list(transit.hosts())[1]),
     }
+
+
+def bridge_mac(fingerprint, netns):
+    """br-retro's own MAC (the retro LAN's gateway MAC on a host): locally administered unicast, from the Pi's machine
+    fingerprint and the namespace, so it stays the same across reboots and differs on every Pi. The namespace keeps
+    two boxes simulated on one Pi (pitests/selftest-party.sh) apart: with one MAC the member's bridge would take
+    the frames its PCs send to the host's gateway. None without a fingerprint."""
+    if not fingerprint:
+        return None
+    b = bytearray(hashlib.sha256(f"netkey-br-retro:{netns}:{fingerprint}".encode()).digest()[:6])
+    b[0] = (b[0] & 0xFC) | 0x02
+    return ":".join(f"{x:02x}" for x in b)
 
 
 def ip_in(ip, net):
@@ -202,7 +215,8 @@ def host_files(view):
 
 def ns_ruleset(cfg, share, tunnel_rules=(), role="standalone"):
     """nft table inside the party namespace (default drop; IPv6 is disabled there as well).
-    Members have no gateway: nothing is routed, they only bridge the retro port into the tunnel."""
+    Members have no gateway: nothing is routed, they only bridge the retro port into the tunnel.
+    tunnel_rules (what may arrive over wg-party) go before the conntrack accept, so their drops can't be bypassed."""
     extra = "".join(f"        {r}\n" for r in tunnel_rules)
     if role == "member":
         return f"""table inet netkey_party
@@ -211,8 +225,8 @@ table inet netkey_party {{
     chain input {{
         type filter hook input priority filter; policy drop;
         iif "lo" accept
-        ct state established,related accept
-{extra}        counter drop
+{extra}        ct state established,related accept
+        counter drop
     }}
     chain forward {{
         type filter hook forward priority filter; policy drop;
@@ -231,14 +245,14 @@ table inet netkey_party {{
     chain input {{
         type filter hook input priority filter; policy drop;
         iif "lo" accept
-        ct state established,related accept
+{extra}        ct state established,related accept
         iifname "{BRIDGE}" ip daddr != {{ {a["gateway"]}, {a["broadcast"]}, 255.255.255.255 }} counter drop
         iifname "{BRIDGE}" udp dport {{ 53, 67 }} accept
         iifname "{BRIDGE}" tcp dport 53 accept
         iifname "{BRIDGE}" tcp dport {{ {tcp_share} }} accept
         iifname "{BRIDGE}" udp dport {{ {udp_share} }} accept
         iifname "{BRIDGE}" icmp type {{ echo-request, destination-unreachable, time-exceeded }} accept
-{extra}        counter drop
+        counter drop
     }}
     chain forward {{
         type filter hook forward priority filter; policy drop;
@@ -461,6 +475,7 @@ class LanDaemon:
             if br not in links:
                 self.run("ip", "-n", ns, "link", "add", br, "type", "bridge")
             self.run("ip", "-n", ns, "link", "set", br, "up")
+        self.pin_bridge_mac()
         if role in ("member", "quarantine"):
             # a member is a pure L2 bridge: no gateway, DHCP, NAT or route out (quarantine: LAN port off)
             self.run("ip", "-n", ns, "addr", "flush", "dev", BRIDGE, check=False)
@@ -484,6 +499,15 @@ class LanDaemon:
                 self.run("ip", "-n", ns, "route", "del", "default", check=False)
         self.built = (role, share)
         self.rules_sig = None
+
+    def pin_bridge_mac(self):
+        """Gives br-retro a MAC of its own. A bridge without one takes the lowest MAC of its ports, so the gateway's
+        MAC would change whenever a party member's tunnel port (random MAC) comes or goes, and retro PCs would lose
+        the gateway until their ARP entry expires. Without a machine fingerprint the bridge's current MAC is kept:
+        setting it at all stops the kernel from changing it."""
+        mac = bridge_mac(ident.machine_fingerprint(), self.ns()) or self.ns_links().get(BRIDGE, {}).get("address")
+        if mac:
+            self.run("ip", "-n", self.ns(), "link", "set", BRIDGE, "address", mac, check=False)
 
     def ensure_rules(self, role, share, member_ids, ctrl_ids=None, files=False):
         sig = (role, share, tuple(member_ids), tuple(ctrl_ids or ()), files)
@@ -1042,7 +1066,9 @@ class LanDaemon:
                 continue
             data = link.get("linkinfo", {}).get("info_data", {})
             want = desired.get(name)
-            if not want or (data.get("id"), data.get("local"), data.get("remote")) != want:
+            have = (data.get("id"), data.get("local"), data.get("remote"))
+            # older versions left learning on (a spoofed frame could point a MAC at its sender): recreate those
+            if not want or have != want or data.get("learning") is True:
                 self.run("ip", "-n", ns, "link", "del", name, check=False)
                 log.info("lan: removed tunnel port %s", name)
                 links.pop(name)
@@ -1050,7 +1076,7 @@ class LanDaemon:
             if name in links:
                 continue
             self.run("ip", "-n", ns, "link", "add", name, "type", "vxlan", "id", str(vni_), "local", local,
-                     "remote", remote, "dstport", str(pt.VX_PORT), "df", "unset")
+                     "remote", remote, "dstport", str(pt.VX_PORT), "df", "unset", "nolearning")
             self.run("ip", "-n", ns, "link", "set", name, "mtu", "1500")
             self.run("ip", "-n", ns, "link", "set", name, "master", BRIDGE)
             self.run("ip", "-n", ns, "link", "set", name, "up")
