@@ -105,10 +105,26 @@ for u in smbd.service nmbd.service samba-ad-dc.service netatalk.service; do
 done
 missing=()
 for p in "${PKGS[@]}"; do dpkg -s "$p" &>/dev/null || missing+=("$p"); done
+# A fresh Pi installs updates in the background after its first boot: wait for that (apt's lock timeout), and finish
+# an install that a reboot or power cut stopped half-way ("dpkg was interrupted") instead of failing on it.
+dpkg_repair() {
+    compgen -G '/var/lib/dpkg/updates/*' >/dev/null || return 0
+    echo "    an earlier package install was interrupted; finishing it (dpkg --configure -a)"
+    local t
+    for ((t = 0; t < 60; t++)); do
+        DEBIAN_FRONTEND=noninteractive dpkg --force-confdef --force-confold --configure -a && return 0
+        ((t)) || echo "    another package install is running; waiting for it (up to 10 minutes)"
+        sleep 10
+    done
+    die "could not finish the interrupted package install; run: sudo dpkg --configure -a"
+}
+APT_WAIT=(-o DPkg::Lock::Timeout=600)
 if ((${#missing[@]})); then
     echo "    installing: ${missing[*]}"
-    apt-get update -q
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -q --no-install-recommends "${missing[@]}"
+    dpkg_repair
+    apt-get "${APT_WAIT[@]}" update -q
+    DEBIAN_FRONTEND=noninteractive apt-get "${APT_WAIT[@]}" install -y -q --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${missing[@]}"
 else
     echo "    all present"
 fi
