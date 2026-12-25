@@ -1,185 +1,175 @@
-# Setting up NetKey
+# Set up a NetKey box
 
-This guide takes you from an empty memory card to an old PC playing a LAN party with your friends over the internet.
-No experience needed: just do the steps in order. It takes about 30 minutes, most of it waiting.
+From an empty memory card to a LAN party with your friends. No experience needed: just follow the steps in order.
 
-You type exactly **one command** in the whole guide, and you can copy and paste it.
+It takes about 30 minutes, and most of that is waiting. One command installs NetKey, and you can copy and paste it.
 
----
+Can't use a Raspberry Pi? [Play from a Windows PC instead](https://github.com/ohminty/netkey-pc).
 
 ## What you need
 
-| Thing | Notes |
-|---|---|
-| **A Raspberry Pi** | A Pi 3, 4 or 5. Older models work but can be slow and laggy. |
-| **Its power supply** | The official one is the safe choice. |
-| **A microSD card** | 8 GB or more. |
-| **A USB network adapter** | A small plug with a network socket ("USB to Ethernet"). Your old PCs connect here. |
-| **Two network cables** | One from the Pi to your router, one from the adapter to the old PC. |
-| **An old PC with a network card** | Windows 95, 98, XP or DOS. Or a Mac with Ethernet: Mac OS 7.6 to 9, or Mac OS X. |
-| **A network switch** (only for 2+ old PCs) | Plug the old PCs into the switch, and the switch into the adapter. Very old network cards need a switch or hub that does 10 Mbit. |
-| **Your normal computer** | Windows or Mac, for setting things up. |
+- **A Raspberry Pi.** A Pi 3, 4 or 5 is best. Older ones work, but can be slow.
+- **Its power supply.** Use the official one. Many phone chargers are too weak, and then the Pi restarts by itself.
+- **A microSD card**, 8 GB or more.
+- **An old PC with a network card:** DOS, Windows 95, 98 or XP. Or a Mac with Ethernet: Mac OS 7.6 to 9, or Mac OS X.
+- **Your normal computer**, Windows or Mac, to set things up.
 
-> **Pi on Wi-Fi instead?** Then you don't need the USB adapter: the old PC goes into the Pi's own network socket,
-> and NetKey figures that out by itself.
+You also need cables. That depends on how the Pi gets online, so **pick one**:
 
----
+|  | **Wi-Fi** (fewest parts) | **Cable to your router** (steadier) |
+|---|---|---|
+| Network cables | 1 | 2 |
+| USB network adapter ("USB to Ethernet") | Not needed | 1 |
+| The old PC plugs into | The Pi's own network socket | The USB network adapter |
 
-## Step 1: Put the system on the memory card
+**More than one old PC?** Add a network switch, and plug all the old PCs into that. A very old network card may also need a
+switch or hub that can do 10 Mbit.
 
-1. On your normal computer, download and install **Raspberry Pi Imager** from **raspberrypi.com/software**.
-2. Put the microSD card into your computer (use a card reader if needed).
-3. Open Raspberry Pi Imager and pick:
-   - **Device:** your Raspberry Pi model.
-   - **Operating system:** *Raspberry Pi OS (other)*, then **Raspberry Pi OS Lite** (the 64-bit one if it's offered).
-   - **Storage:** your microSD card.
-4. When the Imager offers to **customise** the settings, say yes and fill in:
+## Step 1: Prepare the memory card
+
+1. On your normal computer, install **Raspberry Pi Imager** from
+   [raspberrypi.com/software](https://www.raspberrypi.com/software/), and put the memory card in.
+2. Open Raspberry Pi Imager and choose:
+   - **Device:** your Raspberry Pi.
+   - **Operating system:** *Raspberry Pi OS (other)*, then **Raspberry Pi OS Lite**. Take the 64-bit one if it's offered.
+   - **Storage:** your memory card.
+3. It then asks for some settings. Fill in these:
    - **Hostname:** `netkey`
-   - **Username:** `pi`, and a **password** you'll remember. Write it down.
-   - **Wi-Fi:** only if the Pi will use Wi-Fi. Otherwise leave it empty.
-   - **Time zone and keyboard:** yours.
-   - **SSH:** turn it **on**, with **password** login.
-5. Write the card. This erases everything on it. Wait until the Imager says it's finished, then take the card out.
+   - **Username:** `pi`
+   - **Password:** choose one and write it down. You need it in step 3.
+   - **Wi-Fi:** your Wi-Fi's name and password. Skip this if the Pi will be on a cable.
+   - **SSH** (or *Remote access*): turn it **on**, with **password** login.
+4. Write the card. **This erases everything on it.** Take it out when the Imager says it's done.
 
-## Step 2: Plug in the Pi
+## Step 2: Start the Pi
 
-1. Put the microSD card into the Pi.
-2. Connect the Pi to your **router** with a network cable (skip this if you set up Wi-Fi).
-3. Plug the **USB network adapter** into the Pi.
-4. Plug in the power. The Pi starts by itself. **Wait 3 minutes** the first time.
+1. Put the memory card in the Pi.
+2. On a cable? Connect the Pi to your **router**, and plug the **USB network adapter** into the Pi. On Wi-Fi, skip this.
+3. Plug in the power and **wait 3 minutes**.
 
-## Step 3: Connect to the Pi from your computer
+## Step 3: Log in to the Pi
 
-You'll now open a text window on your computer and "log in" to the Pi through it.
+You do this from your normal computer, in a text window.
 
 1. Open the text window:
-   - **Mac:** press `Cmd` + `Space`, type **Terminal**, press `Enter`.
-   - **Windows:** right-click the Start button and choose **Terminal** (or **Windows PowerShell**).
+   - **Mac:** press `Cmd` + `Space`, type **Terminal** and press `Enter`.
+   - **Windows:** right-click the Start button and choose **Terminal** or **Windows PowerShell**.
 2. Type this and press `Enter`:
    ```
    ssh pi@netkey.local
    ```
-3. The first time, it asks *"Are you sure you want to continue connecting?"*. Type `yes` and press `Enter`.
-4. Type the **password** from step 1 and press `Enter`.
-   **Nothing shows on screen while you type it.** That's normal, just type it and press `Enter`.
+3. If it asks *"Are you sure you want to continue connecting?"*, type `yes` and press `Enter`.
+4. Type the password from step 1 and press `Enter`. **You can't see the password while you type it.** That's normal.
 
-You're in when the line ends with something like `pi@netkey:~ $`.
-
-> **"Could not resolve hostname"?** The Pi may still be starting: wait a minute and try again. Still no luck? Look
-> up the Pi's address in your router's list of devices (it's called *netkey*) and use that instead, for example
-> `ssh pi@192.168.1.23`.
+You're in when you see something like `pi@netkey:~ $`.
 
 ## Step 4: Install NetKey
 
-Copy this whole line, paste it into the text window and press `Enter`:
+Copy this line, paste it into the text window and press `Enter`:
 
-```
+```bash
 curl -fsSL https://raw.githubusercontent.com/ohminty/netkey/main/get.sh | sudo bash
 ```
 
-(If it asks for a password, type the one from step 1. Nothing shows while you type it.)
+If it asks for a password, use the one from step 1.
 
-Lots of text scrolls past. Let it work: **5 to 15 minutes**, longer on older Pis. It's finished when you see
-**Done.** and a line starting with **Web GUI:**.
+Lots of text scrolls past. This takes **5 to 15 minutes**, or longer on an older Pi. You can close
+the window when it says **Done. NetKey is running.**
 
-You can close the text window now. You won't need it again.
+## Step 5: Open NetKey
 
-## Step 5: Open NetKey in your browser
+1. On your normal computer, open **https://netkey.local** in your web browser.
+2. The browser warns that the connection isn't private. That's expected, because your box made its own certificate. Let it
+   through once:
+   - **Chrome or Edge:** *Advanced*, then *Continue to netkey.local*.
+   - **Safari:** *Show Details*, then *visit this website*.
+   - **Firefox:** *Advanced*, then *Accept the Risk and Continue*.
+3. Sign in with user name **admin** and password **admin**. NetKey then asks you to choose your own password.
+4. Click **Settings**, type a **Box name** and click **Save**. This is the name your friends see.
 
-1. On your normal computer (on the same network as the Pi), open your web browser and go to:
-   **https://netkey.local**
-2. The browser warns that the connection *"is not private"*. That's expected: your NetKey made its own security
-   certificate, and the browser doesn't know it yet. Let it through once:
-   - **Chrome / Edge:** click **Advanced**, then **Continue to netkey.local**.
-   - **Safari:** click **Show Details**, then **visit this website**.
-   - **Firefox:** click **Advanced…**, then **Accept the Risk and Continue**.
-3. Sign in with user **admin** and password **admin**.
-4. NetKey asks you to choose your own password right away. Pick one and write it down.
+## Step 6: Connect your old PC
 
-## Step 6: Give your box a name
-
-Click **Settings** in the menu, and fill in **Box name**, for example `Lars`. This is the name your friends
-see when you join their parties.
-
-## Step 7: Connect your old PC
-
-1. Plug a network cable from the **USB network adapter** into the old PC's network card (or into your switch).
-2. On the old PC, set the network to get its address **automatically**. In Windows 95/98:
-   **Control Panel → Network → TCP/IP → Properties → Obtain an IP address automatically**.
-3. Many old games use **IPX** instead. In the same Network window, click **Add → Protocol → Microsoft →
-   IPX/SPX-compatible Protocol**. Windows may ask for the Windows CD.
+1. Plug the network cable into the old PC. The other end goes into the Pi's own network socket if the Pi is on Wi-Fi, or
+   into the USB network adapter if the Pi is on a cable.
+2. Set the old PC to get its network address automatically. In Windows 95 and 98: **Control Panel → Network → TCP/IP →
+   Properties → Obtain an IP address automatically**.
+3. Many old games also need **IPX**. In the same Network window: **Add → Protocol → Microsoft → IPX/SPX-compatible
+   Protocol**. Windows may ask for its CD.
 4. Restart the old PC.
-5. In NetKey, click **LAN** in the menu. Your PC shows up under **Connected PCs** within a minute.
+5. In NetKey, click **LAN**. Your PC shows up under **Connected PCs** within a minute.
 
-**A Mac instead?** Control Panels → **TCP/IP**: Connect via **Ethernet**, Configure **Using DHCP Server**. For
-Mac network games, also set Control Panels → **AppleTalk** to **Ethernet**. Macs from before about 1993 that only
-have a LocalTalk (printer) port need an Ethernet adapter first. Older Quadras and Power Macs with an AAUI port need a
-small AAUI-to-Ethernet transceiver.
+<details>
+<summary><b>Using an old Mac?</b></summary>
 
-Want the old PC on the internet too? On the **LAN** page, turn on **Share my internet with the LAN**.
+- Control Panels → **TCP/IP**: connect via **Ethernet**, and configure **Using DHCP Server**.
+- For Mac network games, also set Control Panels → **AppleTalk** to **Ethernet**.
+- Older Quadras and Power Macs with an AAUI port need a small AAUI-to-Ethernet transceiver.
+- Macs from before about 1993 that only have a LocalTalk (printer) port need an Ethernet adapter.
 
-**Sharing files:** the box has one shared folder for all your old machines. Windows PCs find it in **Network
-Neighborhood** as `NETKEY`. Macs connect in the **Chooser → AppleShare → Server IP Address** with `10.99.0.1` (or
-`afp://10.99.0.1/` on Mac OS X). DOS PCs can use FTP. Put files in from your normal computer on the **Fileshare**
-page. Each way in has its own page with step-by-step help.
+</details>
 
-**Calling a friend's machine (serial lines):** on the **Modem** page, click **Get a number** and switch on
-**Allow incoming calls**. A machine on a serial line dials a friend's number like a modem: `ATDT5553870`. The
-friend's machine answers with `ATA` (or `ATS0=1` to answer by itself), and serial games can play over the call. Two
-lines on your own box call each other without a number: `555-0100` is line 0, `555-0101` line 1.
+## Step 7: Play
 
-## Step 8: Your first LAN party
+**To start a party:**
 
-**To host a party:**
-
-1. Click **Parties** in the menu, then **Host a party**.
-2. Choose **Private, via the cloud**. It works behind any router, with no settings to change.
-3. Click **Start party**.
-4. You get an **invite code** that starts with `KEY-`. Click **Copy code** and send it to your friends (text
-   message, email, Discord...).
-5. When a friend joins, their box appears with an **Approve** button. Click it.
+1. Click **Parties**, then **Host a party**.
+2. Keep **Private, via the cloud** selected and click **Start party**.
+3. Click **Copy** next to the invite code, and send the code to your friends.
+4. Click **Approve** when a friend shows up.
 
 **To join a friend's party:**
 
-1. Click **Parties** in the menu.
-2. Paste the code into **Join with a code** and click **Join**.
-3. Wait for your friend to click **Approve**. Then you're in.
+1. Click **Parties**.
+2. Paste the code under **Join with a code** and click **Join**.
+3. Wait for your friend to approve you.
 
-Now start a game on the old PCs and look for a network or LAN game. Your friends' PCs show up as if they were in
-the same room.
+Friends with NetKey for Windows use the same code in their app.
 
----
+Now start the game on your old PCs and choose network play. Your friends are right there.
+
+**No one to play with?** Choose a nickname at the top of the **Parties** page, and join a public party or host your own.
 
 ## Updating NetKey
 
-NetKey shows a message in the browser when a new version is out. To update, do steps 3 and 4 again (log in and paste
-the same command). Your settings, password and name are kept.
+NetKey tells you on its web page when a new version is out. Click **Update now** and type your NetKey password. The box does
+the rest and keeps all your settings. If the new version doesn't start properly, the box goes back to the old one by itself.
+
+You can also paste the command from step 4 again.
+
+## More you can do
+
+- **Put the old PC online:** on the **LAN** page, turn on **Share my internet with the LAN**.
+- **Share files:** put files in on the **Fileshare** page. Windows PCs find them in **Network Neighborhood** as `NETKEY`.
+  Macs connect to `10.99.0.1` in the **Chooser** under **AppleShare → Server IP Address**. DOS PCs can use FTP.
+- **Call a friend's machine** over a serial cable: on the **Modem** page, click **Get a number** and turn on **Allow incoming
+  calls**. Dial with `ATDT5553870` and answer with `ATA`.
 
 ## If something goes wrong
 
 | Problem | What to do |
 |---|---|
-| **netkey.local doesn't open** in the browser | Use the Pi's address from your router instead, for example `https://192.168.1.23`. Your computer must be on the same network as the Pi (not a guest Wi-Fi). |
-| **The install stopped with an error** | Check that the Pi is connected to the internet, then paste the command again. Running it twice is safe. |
-| **The old PC doesn't show up** under Connected PCs | Check the cable and that the network card's light is on. Restart the old PC. |
-| **A friend is stuck on "Waiting for the host"** | The host must click **Approve** on their Parties page. |
-| **The game doesn't find the other players** | Make sure every PC uses the same protocol (IPX or TCP/IP) and that the game is set to LAN/network. |
-| **A call says `BUSY`** | The other box is in a call or a LAN party, has do not disturb on, or only takes calls from its phone book. |
-| **A call says `NO CARRIER` straight away** | The number doesn't exist, or that box is offline or doesn't take calls. Your own dial-up still works with any number that doesn't start with 555. |
-| **Forgot the NetKey password** | Log in as in step 3 and type `sudo netkey-passreset`. The login goes back to **admin** / **admin**. |
-| **"Host key verification failed"** after setting up the card again | Type `ssh-keygen -R netkey.local` on your computer, then try step 3 again. |
-| **The Pi lost its Wi-Fi** | After 5 minutes it makes its own Wi-Fi called **NetKey-XXXX** (password `netkeyrescue`). Connect to it and open **http://192.168.4.1** to fix the settings. |
-| **Something else** | Ask for help and include what NetKey's **Dashboard** page says. |
+| **`ssh` can't find `netkey.local`** | Wait a minute and try again. Still nothing? Find the Pi's address in your router's list of devices, and use that instead, for example `ssh pi@192.168.1.23`. |
+| **The browser can't open `netkey.local`** | Use the Pi's address from your router, for example `https://192.168.1.23`. Your computer must be on the same network as the Pi, not on a guest Wi-Fi. |
+| **"Host key verification failed"** | You've set up the card again. Type `ssh-keygen -R netkey.local` and log in again. |
+| **The install stopped with an error** | Check that the Pi is online, then paste the command again. Running it twice is safe. |
+| **"dpkg was interrupted"** during the install | Type `sudo dpkg --configure -a`, wait until it's done, then paste the install command again. |
+| **The Pi restarts or drops out** | The power supply is probably too weak. Use the official one and a short cable. |
+| **The old PC doesn't show up** | Check the cable and that the network card's light is on, then restart the old PC. |
+| **You're stuck waiting for the host** | The host must click **Approve** on their Parties page. |
+| **The game doesn't find anyone** | Every PC must use the same protocol, IPX or TCP/IP, and the game must be set to network play. With IPX, every PC also needs the same *frame type*. NetKey's Dashboard warns you if they're mixed. |
+| **A call says `BUSY`** | The other box is in a call or a party, has do not disturb on, or only takes calls from its phone book. |
+| **A call says `NO CARRIER` right away** | The number doesn't exist, or that box is offline or doesn't take calls. |
+| **You forgot your NetKey password** | Log in as in step 3 and type `sudo netkey-passreset`. The login is **admin** / **admin** again. |
+| **The Pi lost its Wi-Fi** | After 5 minutes it makes its own Wi-Fi, **NetKey-XXXX**, with the password `netkeyrescue`. Connect to it and open **http://192.168.4.1**. |
 
----
+Still stuck? Write to [support@netkey.no](mailto:support@netkey.no) and tell us what NetKey's **Dashboard** page says.
 
 ## For the technically curious
 
-- **Two boxes in one house?** Give the second a different name: add `-s -- --hostname netkey2` at the end of the
-  install command, after `sudo bash`. It's then at **https://netkey2.local**.
-- **Remove NetKey:** `sudo /opt/netkey/uninstall.sh` (add `--purge-config` to also delete the settings).
-- **Health report:** `sudo /opt/netkey/diagnose.sh` prints what the box sees: network ports, services and party
-  status.
-- **Supported systems:** Raspberry Pi OS or Debian 12 (Bookworm) or 13 (Trixie), 32 or 64 bit.
-- **Without the one-liner:** download `netkey-<version>-install.sh` from the Releases page, copy it to the Pi and run
-  `sudo bash netkey-<version>-install.sh`.
+- **Two boxes in one home:** give the second one its own name by adding `-s -- --hostname netkey2` to the end of the install
+  command. It's then at **https://netkey2.local**.
+- **Health report:** `sudo /opt/netkey/diagnose.sh` shows network ports, services and party status.
+- **Remove NetKey:** `sudo /opt/netkey/uninstall.sh`. Add `--purge-config` to delete the settings too.
+- **Install without the one-line command:** download `netkey-<version>-install.sh` from
+  [Releases](https://github.com/ohminty/netkey/releases), copy it to the Pi and run it with `sudo bash`.
+- **Works on:** Raspberry Pi OS or Debian 12 and 13, 32 or 64 bit. Any PC with Debian and a spare network port will do.
