@@ -11,7 +11,7 @@ import time
 from . import fileshare as fs
 from . import status as st
 from .store import Store, write_json_atomic
-from .web import LIVE_POINTS, SAMPLE_S, App
+from .web import LIVE_POINTS, SAMPLE_S, ApiRefusal, App
 
 DEMO_LINES = {
     "serial/by-id/usb-FTDI_FT232R_USB_UART_A10KZ3QX-if00-port0": 0,
@@ -489,6 +489,15 @@ class DemoApp(App):
         return out
 
     demo = True
+
+    def request_power(self, data, ip=""):
+        """Simulated: every check runs, but nothing restarts."""
+        from . import power as pw
+        if data.get("action") not in pw.ACTIONS:
+            raise ValueError("action must be restart or shutdown")
+        self.confirm_admin(data.get("password"), ip, data["action"])
+        time.sleep(1)
+        raise ApiRefusal(409, "This is a demo: nothing restarts or shuts down here.")
 
     def hub_call(self, method, path, body=None, timeout=15):
         cloud = getattr(self, "demo_cloud", None)

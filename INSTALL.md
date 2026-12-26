@@ -136,6 +136,13 @@ the rest and keeps all your settings. If the new version doesn't start properly,
 
 You can also paste the command from step 4 again.
 
+## Turning it off
+
+Don't just pull the plug: that can damage the memory card. Go to **Settings → Power**, click **Shut down** and type your
+NetKey password. Unplug the Pi when its green light has stopped blinking. To turn it on again, plug it back in.
+
+**Restart** is in the same place.
+
 ## More you can do
 
 - **Put the old PC online:** on the **LAN** page, turn on **Share my internet with the LAN**.

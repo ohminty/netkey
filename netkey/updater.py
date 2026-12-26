@@ -134,6 +134,21 @@ def fetch_https(url, dest, limit=INSTALLER_MAX_BYTES, timeout=DOWNLOAD_TIMEOUT_S
     return True
 
 
+def busy(lan_run, modem_run, now):
+    """Why an update or a restart would interrupt someone, or None."""
+    lan = read_json(os.path.join(lan_run, "status.json")) or {}
+    role = (lan.get("party") or {}).get("role") or lan.get("role")
+    if role in ("host", "member") and now - lan.get("updated", 0) < 60:
+        return "this box is in a LAN party"
+    for path in glob.glob(os.path.join(modem_run, "line*.json")):
+        s = read_json(path) or {}
+        if now - s.get("updated", now) > 30:
+            continue                              # the line's worker is gone
+        if s.get("state") in ("dialing", "ringing", "answering", "connected"):
+            return "a modem line is in a call"
+    return None
+
+
 class Updater:
     def __init__(self, cfg, state_dir, work_dir=WORK_DIR, opt=OPT, lan_run="/run/netkey-lan", modem_run="/run/netkey",
                  fetch=fetch_https, offered=None, now=time.time, min_free=MIN_FREE_BYTES):
@@ -222,18 +237,7 @@ class Updater:
             raise UpdateError(f"the cloud hub could not be asked which release is current ({e})") from None
 
     def busy(self):
-        """Why an update would interrupt someone, or None."""
-        lan = read_json(os.path.join(self.lan_run, "status.json")) or {}
-        role = (lan.get("party") or {}).get("role") or lan.get("role")
-        if role in ("host", "member") and self.now() - lan.get("updated", 0) < 60:
-            return "this box is in a LAN party"
-        for path in glob.glob(os.path.join(self.modem_run, "line*.json")):
-            s = read_json(path) or {}
-            if self.now() - s.get("updated", self.now()) > 30:
-                continue                              # the line's worker is gone
-            if s.get("state") in ("dialing", "ringing", "answering", "connected"):
-                return "a modem line is in a call"
-        return None
+        return busy(self.lan_run, self.modem_run, self.now())
 
     # ---- download and run installers
     def download(self, version):

@@ -1,0 +1,38 @@
+[Unit]
+Description=Restart or shut down the Pi when an admin asks in the web GUI
+Documentation=file:///opt/netkey/README.md
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/netkey/modem.py --config /etc/netkey/config.toml --power --state-dir /var/lib/netkey
+SyslogIdentifier=netkey-power
+TimeoutStartSec=60
+# the answer for the web GUI; kept when this ends, gone after a restart
+RuntimeDirectory=netkey-power
+RuntimeDirectoryMode=0755
+RuntimeDirectoryPreserve=yes
+# root, but only to delete the request, look at the update and package locks, and ask systemd over its socket
+CapabilityBoundingSet=CAP_DAC_OVERRIDE
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/netkey
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallErrorNumber=EPERM
+UMask=0022

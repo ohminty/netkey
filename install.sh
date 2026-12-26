@@ -262,7 +262,7 @@ for u in netkey-modem.service netkey-web.service; do
 done
 install -d -m 0755 -o root -g root /var/lib/netkey-update      # click-to-update: status, history, installers
 for u in netkey-nat.service netkey-users.service netkey-users.path netkey-lan.service netkey-update.service \
-         netkey-update.path netkey-diag.service netkey-diag.path; do
+         netkey-update.path netkey-diag.service netkey-diag.path netkey-power.service netkey-power.path; do
     put "$SRC/systemd/$u" "/etc/systemd/system/$u" 0644 root:root
 done
 put "$SRC/systemd/netkey.target" /etc/systemd/system/netkey.target 0644 root:root
@@ -319,6 +319,7 @@ systemd-analyze verify /etc/systemd/system/netkey-modem.service /etc/systemd/sys
     /etc/systemd/system/netkey-web.service /etc/systemd/system/netkey-users.service \
     /etc/systemd/system/netkey-users.path /etc/systemd/system/netkey-lan.service \
     /etc/systemd/system/netkey-diag.service /etc/systemd/system/netkey-diag.path \
+    /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path \
     /etc/systemd/system/netkey.target 2>&1 | grep -v '^$' | sed 's/^/    /' || true
 if compgen -G "/opt/netkey/tests/test_*.py" >/dev/null; then
     (cd /opt/netkey && runuser -u "$dry_user" -- python3 -m unittest discover -s tests -q 2>&1 | tail -3)
@@ -359,7 +360,7 @@ log "Enabling"
 sysctl -q -p /etc/sysctl.d/90-netkey-forwarding.conf
 systemctl daemon-reload
 units=(netkey.target netkey-nat.service netkey-modem.service netkey-web.service netkey-users.path netkey-lan.service
-       netkey-update.path netkey-diag.path)
+       netkey-update.path netkey-diag.path netkey-power.path)
 systemctl enable -q "${units[@]}"
 if ((CHANGED)); then
     systemctl restart netkey.target

@@ -126,6 +126,8 @@ def main():
                    help="network uplink: status | scan | connect SSID [PASSWORD] [country=NO] | forget")
     p.add_argument("--update", action="store_true",
                    help="(root, netkey-update.service) install the release an admin asked for in the GUI")
+    p.add_argument("--power", action="store_true",
+                   help="(root) restart or shut down as asked for in the web GUI (netkey-power.service)")
     p.add_argument("--sync-pap-secrets", action="store_true",
                    help="(root) rewrite the netkey block of /etc/ppp/pap-secrets from the GUI user list")
     args = p.parse_args()
@@ -158,6 +160,9 @@ def main():
     if args.update:
         from netkey import updater
         return updater.run(base, args.state_dir)
+    if args.power:
+        from netkey import power
+        return power.run(args.state_dir)
     if args.party:
         return party_cli(args)
     if args.wifi:

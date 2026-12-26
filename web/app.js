@@ -3869,6 +3869,72 @@ const BACKUP_ACTIONS = {
   },
 };
 
+function powerCard() {
+  return html`<section class="card" aria-labelledby="h-power" data-key="power-card">
+    <div class="card-head">${icon("power")}<h3 id="h-power">Power</h3><span class="sub">Restart the Pi, or shut it down before you unplug it</span></div>
+    <div class="card-pad row wrap" style="gap:8px">
+      <button type="button" class="btn" data-action="power-restart">${icon("reset")}Restart</button>
+      <button type="button" class="btn btn-danger-text" data-action="power-shutdown">${icon("power")}Shut down</button>
+    </div>
+  </section>`;
+}
+// restart and shut down: the admin password again, then netkey-power.service does it and the next dialog follows along
+function powerDialog(action) {
+  const off = action === "shutdown", st = S.status || {}, p = partyState() || {};
+  const busy = p.role && p.role !== "standalone"
+    ? (p.role === "host" ? "This box hosts a LAN party: everyone in it is disconnected until the box is back." : "This box is in a LAN party: it's disconnected until the box is back.")
+    : st.summary && st.summary.busy ? "A modem line is in a call: the call drops." : "";
+  openModal({
+    title: off ? "Shut down the Pi" : "Restart the Pi", iconName: off ? "power" : "reset", iconCls: off ? "danger" : "",
+    body: html`${off ? html`<p>NetKey stops and the Pi turns off. <b>You can't turn it on again from here:</b> unplug its power and plug it back in.</p>`
+      : html`<p>The Pi restarts and NetKey comes back by itself, usually within a minute or two. You'll be asked to sign in again.</p>`}
+      <p class="muted">Old PCs on the box lose their network ${off ? "while it's off" : "during the restart"}.</p>
+      ${busy ? html`<label class="check-row"><input type="checkbox" name="force"><span><b>${off ? "Shut down" : "Restart"} anyway.</b> ${busy}</span></label>` : ""}
+      <label class="field"><span class="field-label">Admin password</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>`,
+    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn ${off ? "btn-danger" : "btn-primary"}">${off ? "Shut down" : "Restart"}</button>`,
+    initialFocus: 'input[name="password"]',
+    onSubmit: async (form) => {
+      if (busy && !form.force.checked) { toast(busy.split(":")[0], { type: "err", detail: `Tick “${off ? "Shut down" : "Restart"} anyway”, or wait until it's over.` }); return false; }
+      await api("/api/power", { method: "POST", body: { action, password: form.password.value, force: !!(form.force && form.force.checked) } });
+      setTimeout(() => powerProgressDialog(off), 50);
+    },
+  });
+}
+function powerProgressDialog(off) {
+  let timer = 0, gone = 0;
+  const began = Date.now();
+  const m = openModal({
+    title: off ? "Shutting down" : "Restarting", iconName: off ? "power" : "reset",
+    body: html`<div class="power-prog" aria-live="polite"></div>`,
+    foot: html`<span class="spacer"></span><button type="button" class="btn" data-close>Close</button>`,
+    onClose: () => clearTimeout(timer),
+  });
+  const show = (x) => { m.el.querySelector(".power-prog").innerHTML = String(x); };
+  const wait = (text) => show(html`<p>${spinner()} ${text}</p>`);
+  wait(off ? "The Pi is shutting down…" : "The Pi is restarting…");
+  const poll = async () => {
+    let up = false, signedIn = false;
+    try {
+      const r = await fetch("/api/session", { credentials: "same-origin", cache: "no-store", signal: AbortSignal.timeout ? AbortSignal.timeout(4000) : undefined });
+      const d = await r.json();
+      up = true; signedIn = !!d.authenticated;
+    } catch { /* not reachable */ }
+    if (up && !signedIn && !off) {               // sign-ins end with the restart
+      return show(html`<div class="banner" role="status">${icon("check")}<span><b>The Pi is back.</b> Sign in again to go on.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Sign in</button></div>`);
+    }
+    if (!up) gone++;
+    if (off && gone >= 3) {
+      return show(html`<p><b>The Pi no longer answers.</b> Wait until its green light has stopped blinking (about 15 seconds), then you can unplug it.</p><p class="muted">To turn it on again, unplug the power and plug it back in.</p>`);
+    }
+    const s = (Date.now() - began) / 1000;
+    if (up && s > 90) return show(html`<div class="banner banner-warn" role="alert">${icon("alert")}<span><b>The Pi is still on.</b> Try again, or make a diagnostics report under Help and diagnostics.</span></div>`);
+    if (!off && s > 300) wait("Still waiting. If this takes much longer, check the Pi's power and network. Its address may have changed too.");
+    else if (!off && gone) wait("Waiting for the Pi to come back…");
+    timer = setTimeout(poll, 3000);
+  };
+  timer = setTimeout(poll, 4000);
+}
+
 function softwareCard(u, busy) {
   const cur = (u && u.current) || (S.status && S.status.version) || "—";
   const state = !u ? html`<span class="pill pill-gray">Not checked yet</span>`
@@ -4010,6 +4076,7 @@ const Settings = {
       </section>
       ${softwareCard(S.status && S.status.update, this.checking)}
       ${backupCard(this.diagBusy)}
+      ${powerCard()}
       <section class="card" aria-labelledby="h-pw">
         <div class="card-head">${icon("lock")}<h3 id="h-pw">Admin login</h3><span class="sub">Username and password for this web interface (password min. 6 characters)</span></div>
         <form class="pw-form" id="pw-form" novalidate autocomplete="off">
@@ -4974,6 +5041,8 @@ const ACTIONS = {
     updateNowDialog(u);
   },
   "update-progress"() { updateProgressDialog(); },
+  "power-restart"() { powerDialog("restart"); },
+  "power-shutdown"() { powerDialog("shutdown"); },
   "power-seen"() { store.set("power-dismissed", String(Math.floor(nowS()))); renderChrome(); },
   "update-seen"(el) { try { localStorage.setItem("netkey-update-seen", el.dataset.t); } catch { /* shows again */ } renderChrome(); },
   async "update-history"() {

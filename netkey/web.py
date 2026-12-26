@@ -82,6 +82,7 @@ def app_version():
         return "dev"
 SAMPLE_S = 5
 POWER_WARN_S = 24 * 3600           # the dashboard warns about undervoltage seen this recently
+POWER_WAIT = 25                    # seconds the GUI waits for netkey-power.service's answer (slow on a Pi 1)
 DIAG_WAIT = 60                     # seconds the GUI waits for netkey-diag.service's report
 UPLOAD_RESERVE = 200 * 1048576     # uploads leave this much free on the memory card
 UPDATE_CMD = "curl -fsSL https://raw.githubusercontent.com/ohminty/netkey/main/get.sh | sudo bash"
@@ -233,6 +234,7 @@ class App:
         self.run_dir = run_dir
         self.store = store or Store(state_dir)
         self.trash_tidied = 0.0                 # last time old trash was emptied (web.py trash_tidy)
+        self.power_lock = threading.Lock()      # one restart or shutdown request at a time
         self.diag_asked = 0.0                   # last diagnostics request (one at a time)
         self.power_file = undervoltage_file()
         self.power_seen = None                  # last time the supply was too weak (undervoltage), since start
@@ -502,6 +504,57 @@ class App:
         log.warning("web: admin %s (%s) asked to update to NetKey %s%s", self.store.admin_user(), ip, version,
                     " (during a party or call)" if data.get("force") is True else "")
         return self.update_progress()
+
+    # ---- restart and shut down: the GUI only asks; netkey-power.service (root) does it (power.py)
+    def confirm_admin(self, password, ip, what):
+        """The admin password again before a sensitive action; wrong ones count like failed sign-ins."""
+        now = time.time()
+        with self.lock:
+            self.fails[ip] = [t for t in self.fails[ip] if now - t < LOGIN_WINDOW_S]
+            if len(self.fails[ip]) >= LOGIN_MAX_FAILS:
+                raise ApiRefusal(429, "Too many attempts. Try again in a few minutes.")
+        if not self.store.check_admin_password(str(password or "")):
+            with self.lock:
+                self.fails[ip].append(now)
+            log.warning("web: %s refused from %s: wrong admin password", what, ip)
+            raise ApiRefusal(403, "The admin password is wrong.")
+
+    def request_power(self, data, ip=""):
+        """POST /api/power {action: restart|shutdown, password, force}. Waits for the root service's answer."""
+        from . import lan, power as pw, updater as up
+        action = data.get("action")
+        if not isinstance(action, str) or action not in pw.ACTIONS:
+            raise ValueError("action must be restart or shutdown")
+        self.confirm_admin(data.get("password"), ip, action)
+        why = up.busy(lan.RUN_DIR, self.run_dir, time.time())
+        if why and data.get("force") is not True:
+            raise ApiRefusal(409, f"{why[0].upper()}{why[1:]}. Finish it first, or choose to do it anyway.")
+        if not self.power_lock.acquire(blocking=False):
+            raise ApiRefusal(409, "A restart or shutdown was already asked for.")
+        path, rid = os.path.join(self.state_dir, pw.REQUEST_FILE), secrets.token_hex(8)
+        try:
+            write_json_atomic(path, {"action": action, "id": rid, "boot": pw.boot_id(), "uptime": pw.uptime()},
+                              mode=0o640)
+            log.warning("web: admin %s (%s) asked for a %s%s", self.store.admin_user(), ip, action,
+                        " (during a party or call)" if why else "")
+            deadline = time.monotonic() + POWER_WAIT
+            while time.monotonic() < deadline:
+                r = pw.read_status()
+                if r.get("id") == rid:
+                    if r.get("state") == "started":
+                        return {"ok": True, "action": action}
+                    raise ApiRefusal(409, str(r.get("message") or "The Pi did not accept it."))
+                time.sleep(0.2)
+            raise ApiRefusal(504, "The Pi did not answer, so nothing happened. If this keeps happening, update NetKey "
+                                  "again with the update command.")
+        except OSError as e:
+            raise ApiRefusal(500, f"Could not ask the Pi: {e}") from None
+        finally:
+            try:
+                os.unlink(path)                     # not taken: it must not wait for later
+            except OSError:
+                pass
+            self.power_lock.release()
 
     def check_update(self):
         """Ask the hub which release is current (the box's version goes along, for the hub's version count)."""
@@ -1297,6 +1350,8 @@ def make_handler(app, secure):
                 return self.json(200, app.request_update(self.body(), self.client_address[0]))
             if res == "update" and arg == "progress" and method == "GET":
                 return self.json(200, app.update_progress())
+            if res == "power" and arg is None and method == "POST":
+                return self.json(200, app.request_power(self.body(), self.client_address[0]))
             if res == "network":
                 if method == "GET":
                     return self.json(200, app.net_get())

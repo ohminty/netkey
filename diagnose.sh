@@ -60,6 +60,7 @@ EOF
 
     h "Web GUI"
     journalctl -u netkey-web -n 5 --no-pager -o cat
+    journalctl -u netkey-power -n 5 --no-pager -o short 2>/dev/null
     curl -sk --max-time 5 https://localhost/api/session && echo || echo "web GUI not answering on https://localhost/"
     echo "users file: $(stat -c '%y' /var/lib/netkey/pap-users.json 2>/dev/null || echo missing)," \
          "applied: $(cat /var/lib/netkey/pap-synced.json 2>/dev/null || echo never)"
