@@ -13,6 +13,7 @@ import base64
 import binascii
 import ipaddress
 import json
+import math
 import os
 import secrets
 import socket
@@ -249,6 +250,24 @@ class PartyState:
         return self.data.get("role", "standalone")
 
 
+# JSON from another box
+def _finite(text):
+    v = float(text)
+    if not math.isfinite(v):
+        raise ValueError(f"{text} is not a usable number")
+    return v
+
+
+def peer_json(raw):
+    """json.loads for messages from another box; numbers must be finite, as in standard JSON."""
+    return json.loads(raw, parse_float=_finite, parse_constant=_finite)
+
+
+def clean_rtt(v):
+    """A round-trip time in ms as another box reports it, or None."""
+    return v if isinstance(v, (int, float)) and not isinstance(v, bool) and 0 <= v < 60000 else None
+
+
 # sockets inside a namespace
 def ns_socket(netns, kind=socket.SOCK_STREAM):
     """A socket created inside the named network namespace (the calling thread switches there and back)."""
@@ -278,7 +297,7 @@ def request(netns, host, msg, timeout=4.0):
             if not chunk:
                 break
             buf += chunk
-        reply = json.loads(buf or b"{}")
+        reply = peer_json(buf or b"{}")
         reply["_rtt_ms"] = rtt
         return reply
     except ValueError:
@@ -320,7 +339,7 @@ class ControlServer(threading.Thread):
                     break
                 buf += chunk
             try:
-                msg = json.loads(buf or b"{}")
+                msg = peer_json(buf or b"{}")
                 if not isinstance(msg, dict):
                     raise ValueError
                 reply = self.handler(peer_ip, msg)

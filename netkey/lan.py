@@ -1067,7 +1067,7 @@ class LanDaemon:
             data = link.get("linkinfo", {}).get("info_data", {})
             want = desired.get(name)
             have = (data.get("id"), data.get("local"), data.get("remote"))
-            # older versions left learning on (a spoofed frame could point a MAC at its sender): recreate those
+            # older versions left learning on: recreate those
             if not want or have != want or data.get("learning") is True:
                 self.run("ip", "-n", ns, "link", "del", name, check=False)
                 log.info("lan: removed tunnel port %s", name)
@@ -1167,8 +1167,7 @@ class LanDaemon:
                 if name != m["name"]:                   # the member renamed its box
                     m["name"] = name
                     self.party.save()
-                rtt = msg.get("rtt")
-                self.member_rt[mid] = {"rtt": rtt if isinstance(rtt, (int, float)) else None, "last": time.time()}
+                self.member_rt[mid] = {"rtt": pt.clean_rtt(msg.get("rtt")), "last": time.time()}
                 return {"status": "ok", "party": self.party_view(d)}
             return {"status": "error", "error": "unknown op"}
 
