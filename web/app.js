@@ -3700,7 +3700,7 @@ const UPDATE_KEY = "netkey-update-later";
 const UPDATE_RUNNING = ["queued", "checking", "downloading", "installing", "verifying", "rolling_back"];
 function updateSeen() { try { return localStorage.getItem("netkey-update-seen") || ""; } catch { return ""; } }
 const UPDATE_STEPS = [["checking", "Checking"], ["downloading", "Downloading"], ["installing", "Installing"], ["verifying", "Checking it runs"], ["done", "Done"]];
-// click-to-update: the admin password again, then the root updater does the work and this dialog follows it
+// click-to-update: a confirmation, then the root updater does the work and this dialog follows it
 function updateNowDialog(u) {
   const st = S.status || {}, p = partyState() || {};
   const busy = p.role && p.role !== "standalone" ? "This box is in a LAN party: it leaves the party while services restart."
@@ -3709,28 +3709,40 @@ function updateNowDialog(u) {
     title: `Update to NetKey ${u.latest}`, iconName: "download", wide: true,
     body: html`<p>The box downloads NetKey ${u.latest} and installs it over ${u.current}. <b>Settings, users, files and history are kept.</b> Its services restart, so this takes a few minutes (longer on a Pi 1) and you'll be asked to sign in again afterwards.</p>
       <p class="faint" style="font-size:12.5px">If the new version doesn't start properly, the box puts ${u.current} back by itself.</p>
-      ${busy ? html`<label class="check-row"><input type="checkbox" name="force"><span><b>Update anyway.</b> ${busy}</span></label>` : ""}
-      <label class="field"><span class="field-label">Admin password</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>
+      ${busy ? html`<div class="banner banner-warn" role="alert">${icon("alert")}<span>${busy}</span></div>` : ""}
       ${u.notes ? html`<h4 class="upd-h">What's new in ${u.latest}</h4><pre class="upd-notes">${u.notes}</pre>` : ""}`,
-    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">Update now</button>`,
-    initialFocus: 'input[name="password"]',
-    onSubmit: async (form) => {
-      if (busy && !form.force.checked) { toast(busy.split(":")[0], { type: "err", detail: "Tick “Update anyway”, or update after the party or call." }); return false; }
-      await api("/api/update/install", { method: "POST", body: { version: u.latest, password: form.password.value, force: !!(form.force && form.force.checked) } });
+    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">${busy ? "Update anyway" : "Update now"}</button>`,
+    initialFocus: busy ? ".modal-foot [data-close]" : '[type="submit"]',
+    onSubmit: async () => {
+      await api("/api/update/install", { method: "POST", body: { version: u.latest, force: !!busy } });
       setTimeout(() => updateProgressDialog(), 50);
     },
   });
 }
+// The box ends every sign-in when its services restart. A window that follows along stays open then; the sign-in page
+// comes when it is closed.
+let following = 0, signedOut = false;
+function followEnded() {
+  following = Math.max(0, following - 1);
+  if (!following && signedOut) { signedOut = false; onUnauthorized(); }
+}
 function updateProgressDialog() {
   let timer = 0, lost = 0, done = false;
+  following++;
   const m = openModal({
     title: "Updating NetKey", iconName: "download", wide: true,
     body: html`<div class="upd-prog" aria-live="polite"><p class="muted">Starting…</p></div>`,
     foot: html`<span class="spacer"></span><button type="button" class="btn" data-close>Close</button>`,
-    onClose: () => clearTimeout(timer),
+    onClose: () => { clearTimeout(timer); followEnded(); },
   });
   const box = m.el.querySelector(".upd-prog");
+  let ended = false;
   const show = (job, extra = "") => {
+    if (!m.el.isConnected) return;
+    const was = box.querySelector("details"), log = was && was.querySelector("pre"), bad = ["failed", "rolled_back"].includes(job.state);
+    const open = was && !(bad && !ended) ? was.open : bad, focused = !!was && was.contains(document.activeElement);
+    const top = log && log.scrollTop + log.clientHeight < log.scrollHeight - 8 ? log.scrollTop : null;     // null: follow the end
+    ended = bad;
     const order = UPDATE_STEPS.map((x) => x[0]), at = job.state === "rolling_back" || job.state === "rolled_back" ? order.indexOf("verifying") : order.indexOf(job.state);
     const steps = UPDATE_STEPS.map(([k, label], i) => html`<li class="${i < at || job.state === "done" ? "is-done" : i === at ? "is-now" : ""}">${i < at || job.state === "done" ? icon("check", "i-sm") : i === at && !["failed", "rolled_back"].includes(job.state) ? spinner() : html`<span class="dot"></span>`}${label}</li>`);
     const end = job.state === "done" ? html`<div class="banner" role="status">${icon("check")}<span><b>Updated to NetKey ${job.target}.</b> Reload to use the new version.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Reload</button></div>`
@@ -3738,14 +3750,19 @@ function updateProgressDialog() {
       : job.state === "failed" ? html`<div class="banner banner-err" role="alert">${icon("alert")}<span><b>Not updated.</b> ${job.message || ""}</span></div>` : "";
     box.innerHTML = String(html`<ol class="upd-steps">${steps}</ol>${end}${extra}
       ${job.message && !end ? html`<p class="muted">${job.message}</p>` : ""}
-      ${(job.log || []).length ? html`<details ${["failed", "rolled_back"].includes(job.state) ? raw("open") : ""}><summary>Details</summary><pre class="upd-notes upd-log">${(job.log || []).join("\n")}</pre></details>` : ""}`);
+      ${(job.log || []).length ? html`<details ${open ? raw("open") : ""}><summary>Details</summary><pre class="upd-notes upd-log">${(job.log || []).join("\n")}</pre></details>` : ""}`);
+    const now = box.querySelector("details");
+    if (!now) return;
+    const pre = now.querySelector("pre"), place = () => { pre.scrollTop = top == null ? pre.scrollHeight : top; };
+    if (open) place(); else now.addEventListener("toggle", place, { once: true });
+    if (focused) now.querySelector("summary").focus({ preventScroll: true });
   };
   let last = { state: "queued" };
   const poll = async () => {
     try {
       const r = await fetch("/api/update/progress", { credentials: "same-origin", cache: "no-store" });
       if (r.status === 401) {          // the web service restarted: sessions are gone
-        show(last, String(html`<div class="banner" role="status">${icon("lock")}<span><b>The box restarted its services and signed you out.</b> Sign in again: the Dashboard shows how the update ended.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Sign in</button></div>`));
+        show(last, html`<div class="banner" role="status">${icon("lock")}<span><b>The box restarted its services and signed you out.</b> Sign in again: the Dashboard shows how the update ended.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Sign in</button></div>`);
         return;
       }
       const d = await r.json();
@@ -3755,9 +3772,9 @@ function updateProgressDialog() {
       if (done) { refreshStatus(); return; }
     } catch {
       lost++;
-      show(last, String(html`<p class="muted">${spinner()} The box is restarting its services; reconnecting…</p>`));
+      show(last, html`<p class="muted">${spinner()} The box is restarting its services; reconnecting…</p>`);
     }
-    timer = setTimeout(poll, lost ? 4000 : 2000);
+    if (m.el.isConnected) timer = setTimeout(poll, lost ? 4000 : 2000);
   };
   poll();
 }
@@ -3878,7 +3895,7 @@ function powerCard() {
     </div>
   </section>`;
 }
-// restart and shut down: the admin password again, then netkey-power.service does it and the next dialog follows along
+// restart and shut down: a confirmation, then netkey-power.service does it and the next dialog follows along
 function powerDialog(action) {
   const off = action === "shutdown", st = S.status || {}, p = partyState() || {};
   const busy = p.role && p.role !== "standalone"
@@ -3889,25 +3906,24 @@ function powerDialog(action) {
     body: html`${off ? html`<p>NetKey stops and the Pi turns off. <b>You can't turn it on again from here:</b> unplug its power and plug it back in.</p>`
       : html`<p>The Pi restarts and NetKey comes back by itself, usually within a minute or two. You'll be asked to sign in again.</p>`}
       <p class="muted">Old PCs on the box lose their network ${off ? "while it's off" : "during the restart"}.</p>
-      ${busy ? html`<label class="check-row"><input type="checkbox" name="force"><span><b>${off ? "Shut down" : "Restart"} anyway.</b> ${busy}</span></label>` : ""}
-      <label class="field"><span class="field-label">Admin password</span><input class="input" type="password" name="password" autocomplete="current-password" required></label>`,
-    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn ${off ? "btn-danger" : "btn-primary"}">${off ? "Shut down" : "Restart"}</button>`,
-    initialFocus: 'input[name="password"]',
-    onSubmit: async (form) => {
-      if (busy && !form.force.checked) { toast(busy.split(":")[0], { type: "err", detail: `Tick “${off ? "Shut down" : "Restart"} anyway”, or wait until it's over.` }); return false; }
-      await api("/api/power", { method: "POST", body: { action, password: form.password.value, force: !!(form.force && form.force.checked) } });
+      ${busy ? html`<div class="banner banner-warn" role="alert">${icon("alert")}<span>${busy}</span></div>` : ""}`,
+    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn ${off ? "btn-danger" : "btn-primary"}">${off ? "Shut down" : "Restart"}${busy ? " anyway" : ""}</button>`,
+    initialFocus: off || busy ? ".modal-foot [data-close]" : '[type="submit"]',
+    onSubmit: async () => {
+      await api("/api/power", { method: "POST", body: { action, force: !!busy } });
       setTimeout(() => powerProgressDialog(off), 50);
     },
   });
 }
 function powerProgressDialog(off) {
   let timer = 0, gone = 0;
+  following++;
   const began = Date.now();
   const m = openModal({
     title: off ? "Shutting down" : "Restarting", iconName: off ? "power" : "reset",
     body: html`<div class="power-prog" aria-live="polite"></div>`,
     foot: html`<span class="spacer"></span><button type="button" class="btn" data-close>Close</button>`,
-    onClose: () => clearTimeout(timer),
+    onClose: () => { clearTimeout(timer); followEnded(); },
   });
   const show = (x) => { m.el.querySelector(".power-prog").innerHTML = String(x); };
   const wait = (text) => show(html`<p>${spinner()} ${text}</p>`);
@@ -4947,7 +4963,11 @@ function startApp() {
   route();
   refreshStatus();
 }
-onUnauthorized = () => { if (S.authed) showLogin("Your session has expired. Please sign in again."); };
+onUnauthorized = () => {
+  if (!S.authed) return;
+  if (following) { signedOut = true; return; }
+  showLogin("Your session has expired. Please sign in again.");
+};
 
 $("#login-form").addEventListener("keydown", (e) => {
   if (e.key !== "Enter" || e.isComposing) return;

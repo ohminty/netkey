@@ -1429,7 +1429,6 @@ a.file-name:hover, button.file-name:hover b { text-decoration: underline; }
 .upd-steps li.is-done .i { color: var(--accent); }
 .upd-prog .banner { margin: 6px 0 10px; }
 .upd-log { max-height: 220px; font-size: 11.5px; }
-.check-row { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); margin: 10px 0; font-size: 13px; }
 
 /* phone numbers and modem calls (Modem page) */
 .phone-grid { align-items: start; }

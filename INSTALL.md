@@ -131,15 +131,15 @@ Now start the game on your old PCs and choose network play. Your friends are rig
 
 ## Updating NetKey
 
-NetKey tells you on its web page when a new version is out. Click **Update now** and type your NetKey password. The box does
+NetKey tells you on its web page when a new version is out. Click **Update now** and confirm. The box does
 the rest and keeps all your settings. If the new version doesn't start properly, the box goes back to the old one by itself.
 
 You can also paste the command from step 4 again.
 
 ## Turning it off
 
-Don't just pull the plug: that can damage the memory card. Go to **Settings → Power**, click **Shut down** and type your
-NetKey password. Unplug the Pi when its green light has stopped blinking. To turn it on again, plug it back in.
+Don't just pull the plug: that can damage the memory card. Go to **Settings → Power**, click **Shut down** and confirm.
+Unplug the Pi when its green light has stopped blinking. To turn it on again, plug it back in.
 
 **Restart** is in the same place.
 

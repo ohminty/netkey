@@ -1,7 +1,7 @@
 """Click-to-update (root, netkey-update.service): installs a newer NetKey release when an admin asks in the GUI.
 
 Never automatic. The web GUI (user netkey) can't install anything: it only writes a request, the version and nothing
-else, to /var/lib/netkey/update-request.json after checking the admin password. netkey-update.path starts this
+else, to /var/lib/netkey/update-request.json when a signed-in admin asks. netkey-update.path starts this
 module as root, which trusts nothing in that request beyond a well-formed version number:
 
   1. take the request (refused if it is a symlink, too big, malformed or older than 10 minutes) and delete it

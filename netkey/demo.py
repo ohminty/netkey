@@ -495,7 +495,6 @@ class DemoApp(App):
         from . import power as pw
         if data.get("action") not in pw.ACTIONS:
             raise ValueError("action must be restart or shutdown")
-        self.confirm_admin(data.get("password"), ip, data["action"])
         time.sleep(1)
         raise ApiRefusal(409, "This is a demo: nothing restarts or shuts down here.")
 

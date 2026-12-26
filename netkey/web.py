@@ -481,13 +481,8 @@ class App:
         return up.read_progress(up.WORK_DIR, self.state_dir)
 
     def request_update(self, data, ip=""):
-        """POST /api/update/install {version, password, force}: the admin password again (a sensitive action), and
-        only the release this box was told about. Writes the request; nothing else reaches the root updater."""
+        """POST /api/update/install {version, force}: only the release this box was told about. Writes the request; nothing else reaches the root updater."""
         from . import updater as up
-        if not self.store.check_admin_password(str(data.get("password") or "")):
-            log.warning("web: update refused from %s: wrong admin password", ip)
-            time.sleep(1)
-            raise ApiRefusal(403, "The admin password is wrong.")
         if self.store.admin_is_default():
             raise ApiRefusal(403, "Change the default admin password first (Settings).")
         if not os.path.isdir(up.WORK_DIR):
@@ -506,26 +501,12 @@ class App:
         return self.update_progress()
 
     # ---- restart and shut down: the GUI only asks; netkey-power.service (root) does it (power.py)
-    def confirm_admin(self, password, ip, what):
-        """The admin password again before a sensitive action; wrong ones count like failed sign-ins."""
-        now = time.time()
-        with self.lock:
-            self.fails[ip] = [t for t in self.fails[ip] if now - t < LOGIN_WINDOW_S]
-            if len(self.fails[ip]) >= LOGIN_MAX_FAILS:
-                raise ApiRefusal(429, "Too many attempts. Try again in a few minutes.")
-        if not self.store.check_admin_password(str(password or "")):
-            with self.lock:
-                self.fails[ip].append(now)
-            log.warning("web: %s refused from %s: wrong admin password", what, ip)
-            raise ApiRefusal(403, "The admin password is wrong.")
-
     def request_power(self, data, ip=""):
-        """POST /api/power {action: restart|shutdown, password, force}. Waits for the root service's answer."""
+        """POST /api/power {action: restart|shutdown, force}. Waits for the root service's answer."""
         from . import lan, power as pw, updater as up
         action = data.get("action")
         if not isinstance(action, str) or action not in pw.ACTIONS:
             raise ValueError("action must be restart or shutdown")
-        self.confirm_admin(data.get("password"), ip, action)
         why = up.busy(lan.RUN_DIR, self.run_dir, time.time())
         if why and data.get("force") is not True:
             raise ApiRefusal(409, f"{why[0].upper()}{why[1:]}. Finish it first, or choose to do it anyway.")
@@ -1483,7 +1464,7 @@ def make_handler(app, secure):
                 os.chmod(root, 0o2775)
             return os.path.realpath(root)          # fs.resolve() works with real paths
 
-        # ---- backup and restore (backup.py): both need the admin password again, like an update does
+        # ---- backup and restore (backup.py): both need the admin password again
         def api_backup(self, arg):
             from . import backup as bk
             from .config import check_user

@@ -1,6 +1,6 @@
 """Restart or shut down the Pi from the web GUI (root, netkey-power.service).
 
-The web GUI (user netkey) can't do this itself. After checking the admin password it writes a request to
+The web GUI (user netkey) can't do this itself. When a signed-in admin asks, it writes a request to
 /var/lib/netkey/power-request.json; netkey-power.path then starts this module as root, which:
 
   1. takes the request and deletes it before anything else, so it can never be carried out twice
