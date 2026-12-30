@@ -322,7 +322,8 @@ systemd-analyze verify /etc/systemd/system/netkey-modem.service /etc/systemd/sys
     /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path \
     /etc/systemd/system/netkey.target 2>&1 | grep -v '^$' | sed 's/^/    /' || true
 if compgen -G "/opt/netkey/tests/test_*.py" >/dev/null; then
-    (cd /opt/netkey && runuser -u "$dry_user" -- python3 -m unittest discover -s tests -q 2>&1 | tail -3)
+    (cd /opt/netkey && runuser -u "$dry_user" -- python3 -m unittest discover -s tests -q 2>&1 |
+        awk '/^(FAIL|ERROR): / { print "    " $1, $2 } { a = b; b = c; c = $0 } END { print a; print b; print c }')
 fi
 
 log "Announcing the web GUI on the LAN (mDNS)"

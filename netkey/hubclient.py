@@ -115,6 +115,17 @@ class HubClient:
             write_json_atomic(self.creds_path, {}, mode=0o600)
 
     def call(self, method, path, body=None, timeout=15, auth=True):
+        """One request to the hub. The hub forgets a box it hasn't heard from for a day: then register again and
+        send the request once more (the hub turned it down before acting on it)."""
+        known = bool(self.creds.get("token"))
+        try:
+            return self.request(method, path, body, timeout, auth)
+        except HubError as e:
+            if not (auth and known and e.status == 401):
+                raise
+        return self.request(method, path, body, timeout, auth)
+
+    def request(self, method, path, body, timeout, auth):
         if not self.fingerprint:
             raise HubError(0, "no hub configured (lan.hub_fingerprint is empty)")
         conn = http.client.HTTPSConnection(self.host, self.port, context=self.ctx, timeout=timeout)
@@ -125,7 +136,8 @@ class HubClient:
                 raise HubError(0, "the hub's certificate does not match lan.hub_fingerprint")
             headers = {"Content-Type": "application/json", "X-NetKey-Proto": str(PROTO)}
             if auth:
-                headers["Authorization"] = f"Bearer {self.token()}"
+                token = self.token()
+                headers["Authorization"] = f"Bearer {token}"
                 if self.name:                    # the hub keeps the box's name current with it (a GUI rename)
                     headers["X-NetKey-Name"] = quote(self.name, safe="")
             conn.request(method, path, json.dumps(body) if body is not None else None, headers)
@@ -135,8 +147,8 @@ class HubClient:
             raise HubError(0, f"cannot reach the hub: {e}") from None
         finally:
             conn.close()
-        if r.status == 401 and auth:
-            self.creds = {}                      # hub forgot us (or new hub): register again next time
+        if r.status == 401 and auth and self.creds.get("token") == token:
+            self.creds = {}                      # hub forgot us (or new hub): the next request registers again
             write_json_atomic(self.creds_path, {}, mode=0o600)
         if r.status != 200:
             raise HubError(r.status, data.get("error") or f"hub error {r.status}")
