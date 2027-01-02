@@ -423,6 +423,7 @@ ip=$(hostname -I 2>/dev/null | awk '{print $1}')
 # the name avahi really announces: NAME-2.local etc. when another device on the LAN already uses NAME.local
 mdns=$(busctl call org.freedesktop.Avahi / org.freedesktop.Avahi.Server GetHostNameFqdn 2>/dev/null |
     sed -n 's/^s "\(.*\)"$/\1/p')
+sync        # all of it on the card now, the Pi's boot options too: people unplug the box when this says it is done
 log "Done. NetKey is running."
 if [[ $bind == 127.* || $bind == localhost ]]; then
     echo "    Web GUI: only on this machine ($bind). From your computer: ssh -L 8443:127.0.0.1:443 $(hostname),"

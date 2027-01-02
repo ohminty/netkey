@@ -202,6 +202,8 @@ class Store:
 
     def set_settings(self, values):
         """values: {key: value or None (None = back to the config.toml default)}. Caller validates."""
+        if "network.uplink" in values:          # a new choice, also of the same value: it replaces one made at the box
+            self.set_meta("uplink_choice", os.urandom(4).hex())
         with self.lock:
             self.db.execute("BEGIN IMMEDIATE")
             try:
@@ -237,7 +239,7 @@ class Store:
     def export_settings(self):
         write_json_atomic(os.path.join(self.state_dir, SETTINGS_EXPORT),
                           {"settings": self.get_settings(), "line_modes": self.get_line_modes(),
-                           "updated": time.time()})
+                           "uplink_choice": self.get_meta("uplink_choice"), "updated": time.time()})
 
     # users
     def list_users(self):

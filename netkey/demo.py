@@ -300,6 +300,8 @@ class DemoNetwork:
                 wifi, hotspot = None, "off"
             if mode == "ethernet":
                 eth = {"name": "eth0", "role": "uplink", "ip": DEMO_ETH_IP, "carrier": True}
+            elif os.environ.get("NETKEY_DEMO_ROUTER_CABLE"):        # Wi-Fi chosen, and the cable still goes to the router
+                eth = {"name": "eth0", "role": "management", "ip": DEMO_ETH_IP, "carrier": True}
             else:
                 eth = {"name": "eth0", "role": "checking" if now - self.mode_since < NET_TIMING["checking"] else "retro",
                        "ip": None, "carrier": True}

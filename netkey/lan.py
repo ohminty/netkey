@@ -325,6 +325,7 @@ class LanDaemon:
         self.cfg = base_cfg
         self.settings_mtime = None
         self.uplink_chosen = False        # network.uplink set in the GUI (else Uplink learns it once)
+        self.uplink_choice = None         # changes every time someone sets it there
         self.status = {}
         self.last_error = None
         self.party = pt.PartyState(state_dir)
@@ -398,6 +399,7 @@ class LanDaemon:
             if getattr(self, "hub", None) is not None:
                 self.hub.name = box_name(self.cfg)      # a GUI rename reaches the hub with the next call
             self.uplink_chosen = "network.uplink" in (data.get("settings") or {})
+            self.uplink_choice = data.get("uplink_choice")
 
     def default_route(self):
         r = self.run("ip", "-j", "route", "show", "default", check=False)

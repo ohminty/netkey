@@ -2846,7 +2846,7 @@ const WIFI_COUNTRIES = [["NO", "Norway"], ["SE", "Sweden"], ["DK", "Denmark"], [
 const OTHER_NET = { other: true };
 const ETH_ROLES = {
   uplink: { label: "Internet", text: "Connects this box to your network and the internet." },
-  management: { label: "Management port (home network)", text: "Cabled into your home network, the web GUI is reachable on this address too." },
+  management: { label: "Management port (home network)", text: "The cable goes to your router, and the box doesn't need it on Wi-Fi. Move it from the router to your old PC, and this port becomes the retro LAN. Until then it is a second way to reach the box." },
   retro: { label: "Retro-LAN port", text: "Cabled to retro PCs, they get the isolated retro LAN with its own DHCP." },
   checking: { label: "Checking…", text: "Finding out whether the cable goes to your router or to retro PCs…" },
   unplugged: { label: "Unplugged", text: "No cable plugged in." },
@@ -2860,7 +2860,8 @@ const wifiUp = (n) => {
   return !!(w && w.state === "connected" && w.ip && w.ssid && !(n.hotspot && n.hotspot.state === "on"));
 };
 const wifiError = (msg) => (/secrets were required|psk|802-11-wireless-security/i.test(msg) && !/password/i.test(msg)
-  ? `The Wi-Fi password seems to be wrong. ${msg}` : msg);
+  ? `The Wi-Fi password seems to be wrong. ${msg}`
+  : /could not be found/i.test(msg) ? "There is no network with that name in range. Check the name, capitals too." : msg);
 
 const Network = {
   title: "Internet",
@@ -3045,6 +3046,9 @@ const Network = {
       facts = [fact("Wi-Fi network", html`<span class="net-ssid">${sigBars(w.signal)}<span class="ellipsis" title="${w.ssid}">${w.ssid || "—"}</span></span>`),
         fact("Signal", w.signal != null ? html`<span class="tnum">${w.signal}%</span>` : none, w.band || ""),
         fact("IP address", mono(w.ip)), fact("Router", mono(home.gateway))];
+      if (eth.role === "management") {
+        banner = html`<div class="banner lan-banner" role="status">${icon("ethernet")}<span><b>You can unplug the network cable from your router.</b> The box uses Wi-Fi now. Plug the cable into your old PC instead.</span></div>`;
+      }
     } else if (n.uplink_ok) {
       ic = "ethernet"; cls = "is-up"; title = "Online via Ethernet";
       sub = ["Built-in Ethernet port", eth.ip].filter(Boolean).join(" · ");
@@ -4003,7 +4007,7 @@ function systemSection(d, busy) {
     : d.security ? html`<span class="pill pill-amber">${nOf(d.security, "security update")} waiting</span>`
     : d.count ? html`<span class="pill pill-blue">${nOf(d.count, "update")} waiting</span>`
     : d.checked ? html`<span class="pill pill-green">Up to date</span>` : html`<span class="pill pill-gray">Not checked yet</span>`;
-  return html`<div class="card-head sys-head">${icon("lock")}<h3 id="h-sys">Operating system</h3><span class="sub">Raspberry Pi's own system, under NetKey. The box looks for updates once a day, and you approve them.</span><span class="spacer"></span>${pill}</div>
+  return html`<div class="card-head sys-head">${icon("lock")}<h3 id="h-sys">Operating system</h3><span class="sub">The system NetKey runs on. The box looks for updates once a day, and you approve them.</span><span class="spacer"></span>${pill}</div>
     <div class="readonly-grid">
       <div><small>Updates waiting</small><b>${d.count == null ? "—" : d.count}</b></div>
       <div><small>Security fixes</small><b>${d.count == null ? "—" : d.security == null ? "Unknown" : d.security}</b></div>

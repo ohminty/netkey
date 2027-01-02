@@ -1067,7 +1067,8 @@ class App:
                 clean[key] = None
                 continue
             value = check_setting(key, value)
-            clean[key] = None if value == get_setting(self.base, key) else value
+            # the connection is kept even when it is the default: until someone chooses, the box goes by what it came online with
+            clean[key] = None if value == get_setting(self.base, key) and key != "network.uplink" else value
         self.store.set_settings(clean)
 
 

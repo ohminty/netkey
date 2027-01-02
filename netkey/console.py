@@ -330,6 +330,8 @@ class Box:
                         "url": f"http://{spot.get('address')}/"}
         elif wifi.get("ip"):
             ips.append((wifi["ip"], f"Wi-Fi {wifi['ssid']}" if wifi.get("ssid") else "Wi-Fi"))
+        if net.get("mode") == "wifi":
+            ips.reverse()                                       # its own connection first, then a cable that is still in
         if not ips and net.get("uplink_ok"):
             ips = [(ip, "") for ip in [self.own_ip()] if ip]
         if not ips:
@@ -339,7 +341,8 @@ class Box:
             return {"wait": left if spot.get("enabled") else "never", "ssid": spot.get("ssid")}
         port = self.web_port()
         tail = "/" if port == 443 else f":{port}/"
-        return {"urls": [(f"https://{name}.local{tail}", "")] + [(f"https://{ip}{tail}", how) for ip, how in ips]}
+        return {"urls": [(f"https://{name}.local{tail}", "")] + [(f"https://{ip}{tail}", how) for ip, how in ips],
+                "spare_cable": net.get("mode") == "wifi" and eth.get("role") == "management" and bool(wifi.get("ip"))}
 
     # ---- F2
     def network(self):
@@ -469,7 +472,7 @@ class Setup:
         self.start("scan", 120, "wifi_scan", pause=True)
 
     def join(self, password=""):
-        self.start("join", 180, "wifi_connect", ssid=self.net["ssid"], password=password)
+        self.start("join", 180, "wifi_connect", ssid=self.net["ssid"], password=password, use=True)
 
     @property
     def busy(self):
@@ -510,7 +513,7 @@ class Setup:
         ssid = self.net["ssid"]
         if "Secrets were required" in message or "802-11-wireless-security" in message:
             message = "The box could not connect. Is the password right?"
-        elif "No network with SSID" in message:
+        elif "No network with SSID" in message or "could not be found" in message:
             message = f"There is no network called {ssid} in range."
         elif "imeout" in message:
             message = f"{ssid} did not answer. The password may be wrong, or the signal too weak."
@@ -704,10 +707,13 @@ def draw(w, h, about, kind, d, login=None, dots=0):
                 f.put(h - 2, x, " " * round(bar * done), DARK, SURFACE)
         return f
     if d.get("urls"):
-        y = paragraph(y, "Open this address in a browser, on a device in the same network:") + 1
+        y = paragraph(y, "Open this address in a browser, on a device in the same network:")
+        y += roomy or not d.get("spare_cable")          # a small screen needs that line further down
         y = fields(y, [("" if i == 0 else "or", url, how) for i, (url, how) in enumerate(d["urls"])])
         y = paragraph(y + (not roomy), "Your browser warns about the certificate at first: choose to continue.")
-        paragraph(y, "First sign-in: admin / admin")
+        y = paragraph(y, "First sign-in: admin / admin")
+        if d.get("spare_cable"):
+            paragraph(y + roomy, "The box is on Wi-Fi now. Move its cable from the router to your old PC.")
     elif d.get("wifi"):
         y = paragraph(y, "This box has no network yet. Join its own Wi-Fi with a phone or computer,")
         y = paragraph(y, "then open the address in a browser:") + 1

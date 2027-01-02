@@ -17,6 +17,7 @@ import ipaddress
 import json
 import logging
 import os
+import re
 import secrets
 import select
 import shutil
@@ -53,6 +54,8 @@ WIFI_AWAKE_S = 60                       # look this often whether the Wi-Fi chip
 BUILTIN_DRIVERS = ("smsc95xx", "lan78xx", "bcmgenet", "macb")   # Pi 1-3, 3B+, 4, 5 on-board Ethernet
 DHCP_PROBE_S = 3.0
 ETH_P_ALL = 0x0003
+BOOT_CMDLINES = ("/boot/firmware/cmdline.txt", "/boot/cmdline.txt")     # the Pi's boot options, on its FAT partition
+BOOT_COUNTRY = b"cfg80211.ieee80211_regdom="
 PKG_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 
@@ -232,6 +235,11 @@ class Uplink:
         self.awake_for, self.awake_at = None, 0.0    # Wi-Fi connection power saving was last checked for, and when
         self.scan = {"at": None, "networks": []}
         self.status = {}
+        try:
+            if shutil.which("raspi-config") and boot_repair():
+                log.warning("lan: the Pi's boot options were lost (%s was empty); put them back", BOOT_CMDLINES[0])
+        except OSError as e:
+            log.error("lan: the Pi's boot options are lost and could not be put back: %s", e)
 
     # helpers
     def run(self, *cmd, check=False, timeout=60):
@@ -248,12 +256,19 @@ class Uplink:
     def save(self):
         write_json_atomic(os.path.join(self.d.state_dir, STATE_FILE), self.state, mode=0o600)
 
+    def chosen_here(self):
+        """Wi-Fi was chosen at the box itself (F2), and nobody picked a connection on the web page after that."""
+        here = self.state.get("chosen_here")
+        return isinstance(here, dict) and here.get("web") == getattr(self.d, "uplink_choice", None)
+
     def chosen(self):
-        """True when someone picked the uplink (in the GUI, or uplink = "wifi" in config.toml)."""
-        return bool(getattr(self.d, "uplink_chosen", False)) or self.d.cfg["network"]["uplink"] != "ethernet"
+        """True when someone picked the uplink (in the GUI, at the box, or uplink = "wifi" in config.toml)."""
+        return self.chosen_here() or bool(getattr(self.d, "uplink_chosen", False)) or self.d.cfg["network"]["uplink"] != "ethernet"
 
     def configured(self):
         """The uplink setting; until someone picks one, what the box was using when it first came online."""
+        if self.chosen_here():
+            return "wifi"
         return self.d.cfg["network"]["uplink"] if self.chosen() else self.state.get("auto_mode", "ethernet")
 
     def mode(self):
@@ -535,8 +550,12 @@ class Uplink:
         if len(cc) != 2 or not cc.isalpha():
             raise ValueError("Wi-Fi country must be a 2-letter code, e.g. NO")
         if shutil.which("raspi-config"):
-            self.run("raspi-config", "nonint", "do_wifi_country", cc, timeout=30)
-        elif shutil.which("iw"):
+            try:
+                if boot_country(cc):
+                    log.info("lan: the Wi-Fi country is %s from the next start on too", cc)
+            except OSError as e:
+                log.warning("lan: could not save the Wi-Fi country for the next start: %s", e)
+        if shutil.which("iw"):
             self.run("iw", "reg", "set", cc)
         if self.state.get("country") != cc:
             self.state["country"] = cc
@@ -736,12 +755,18 @@ class Uplink:
                 self.prefer(match["name"], known)
             else:                                    # a new network, or a new password for a saved one
                 self.nm("connection", "delete", WIFI_TRIAL, timeout=15)
-                args = ["--wait", "45", "device", "wifi", "connect", ssid, "ifname", self.wifi, "name", WIFI_TRIAL]
-                if psk:
-                    args[6:6] = ["password", psk]
-                if ssid not in [n["ssid"] for n in self.scan["networks"]]:
-                    args += ["hidden", "yes"]        # typed by hand: it is found only when asked for by name
-                r = self.nm(*args, timeout=60)
+                if ssid in [n["ssid"] for n in self.scan["networks"]]:
+                    args = ["--wait", "45", "device", "wifi", "connect", ssid, "ifname", self.wifi, "name", WIFI_TRIAL]
+                    if psk:
+                        args[6:6] = ["password", psk]
+                    r = self.nm(*args, timeout=60)
+                else:                                # typed by hand: a hidden one is found only by a profile that says so
+                    r = self.nm("connection", "add", "type", "wifi", "con-name", WIFI_TRIAL, "ifname", "*", "ssid", ssid,
+                                "connection.autoconnect", "no", "802-11-wireless.hidden", "yes",
+                                *(["802-11-wireless-security.key-mgmt", "wpa-psk", "802-11-wireless-security.psk", psk]
+                                  if psk else []), timeout=15)
+                    if r.returncode == 0:
+                        r = self.nm("--wait", "45", "connection", "up", WIFI_TRIAL, "ifname", self.wifi, timeout=60)
                 if r.returncode != 0:
                     self.nm("connection", "delete", WIFI_TRIAL, timeout=15)
                     self.reconnect(before, known)
@@ -758,6 +783,10 @@ class Uplink:
                 self.nm("connection", "modify", WIFI_TRIAL, "connection.id", name, "connection.autoconnect", "yes",
                         "connection.autoconnect-priority", str(PRIO_PREFERRED), timeout=15)
                 self.prefer(name, known + [{"name": name, "priority": PRIO_PREFERRED}])
+            if c.get("use"):                         # asked for at the box itself: this is its connection from now on
+                self.state["chosen_here"] = {"web": getattr(self.d, "uplink_choice", None)}
+                self.save()
+                log.info("lan: Wi-Fi was chosen at the box, so that is the uplink")
             self.forget_cache()
             self.last_poll = 0.0
             self.poll_wifi()
@@ -781,6 +810,50 @@ class Uplink:
             return f"Forgot {k['ssid']}" + (": the box joins another saved network in range" if rest and k["name"] == cur
                                             else "")
         raise ValueError(f"unknown command {cmd}")
+
+
+def boot_country(cc, paths=None):
+    """The Wi-Fi country in the kernel's boot options, where Raspberry Pi OS keeps it. True when it was changed.
+    The Pi can't start without that file, and raspi-config replaces it by a new one every time: a power cut soon after could leave
+    it empty. So it changes only when the country does, and in place: the file is never shorter than before, and everything in
+    front of the country stays as it is."""
+    path = next((p for p in paths or BOOT_CMDLINES if os.path.isfile(p)), None)
+    if not path:
+        return False
+    with open(path, "r+b") as f:
+        old = f.read()
+        if not re.search(rb"(^|\s)root=\S", old):           # not the real one (older systems: a note about its new place)
+            return False
+        option = BOOT_COUNTRY + cc.encode()
+        new, found = re.subn(rb"(?<!\S)" + re.escape(BOOT_COUNTRY) + rb"\S*", option, old)
+        if not found:
+            new = old.rstrip() + b" " + option + b"\n"
+        if new == old:
+            return False
+        f.seek(0)
+        f.write(new.rstrip(b"\n").ljust(len(old) - 1) + b"\n")
+        f.flush()
+        os.fsync(f.fileno())
+    return True
+
+
+def boot_repair(paths=None, running="/proc/cmdline"):
+    """Puts the boot options back when that file is empty, as an earlier version and a power cut could leave it: the Pi runs, but
+    would not start again. Linux still has the ones it was started with. True when it was repaired."""
+    path = next((p for p in paths or BOOT_CMDLINES if os.path.isfile(p)), None)
+    if not path or read_sys(path):
+        return False
+    options = (read_sys(running) or "").split()
+    added = [i for i, x in enumerate(options) if x.startswith("vc_mem.")]     # the Pi's firmware puts its own in front
+    options = options[added[-1] + 1:] if added else []
+    if not any(x.startswith("root=") for x in options):
+        return False
+    with open(path, "r+") as f:
+        f.write(re.sub(r"\bconsole=tty(S|AMA)0\b", "console=serial0", " ".join(options)) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    os.sync()
+    return True
 
 
 def read_sys(path, default=None):
