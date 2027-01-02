@@ -10,6 +10,8 @@ FORCE=0 FORCE_CONFIG=0 RUN_AS_ROOT=0 CHANGED=0 NEW_HOSTNAME="" KEEP_HOSTNAME=0
 DEFAULT_HOSTNAME=netkey
 PKGS=(ppp nftables socat python3 usbutils openssl curl dnsmasq-base busybox iproute2 wireguard-tools iputils-arping iw rfkill
       avahi-daemon samba netatalk python3-pyftpdlib)
+OPTIONAL=(netatalk)                # one feature each: skipped where the system has no such package. netatalk is Mac file
+                                   # sharing; 64-bit Debian 12 doesn't have it
 
 log() { printf '\033[1m==>\033[0m %s\n' "$*"; }
 warn() { printf 'WARNING: %s\n' "$*" >&2; }
@@ -119,13 +121,26 @@ dpkg_repair() {
     die "could not finish the interrupted package install; run: sudo dpkg --configure -a"
 }
 APT_WAIT=(-o DPkg::Lock::Timeout=600)
+is_optional() { [[ " ${OPTIONAL[*]} " == *" $1 "* ]]; }
+offered() { [[ $(LC_ALL=C apt-cache policy "$1" 2>/dev/null) =~ Candidate:\ [0-9] ]]; }   # no grep -q: pipefail
+required=0 wanted=()
+for p in "${missing[@]}"; do is_optional "$p" || required=1; done
 if ((${#missing[@]})); then
-    echo "    installing: ${missing[*]}"
     dpkg_repair
-    apt-get "${APT_WAIT[@]}" update -q
+    apt-get "${APT_WAIT[@]}" update -q || ((!required)) || die "could not update the package lists: is this box online?"
+    for p in "${missing[@]}"; do
+        if is_optional "$p" && ! offered "$p"; then
+            echo "    not available on ${PRETTY_NAME:-this system}: $p$([[ $p != netatalk ]] || echo ' (no Mac file sharing; the rest works)')"
+        else
+            wanted+=("$p")
+        fi
+    done
+fi
+if ((${#wanted[@]})); then
+    echo "    installing: ${wanted[*]}"
     DEBIAN_FRONTEND=noninteractive apt-get "${APT_WAIT[@]}" install -y -q --no-install-recommends \
-        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${missing[@]}"
-else
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "${wanted[@]}"
+elif ((!${#missing[@]})); then
     echo "    all present"
 fi
 python3 -c 'import sys; sys.exit(sys.version_info < (3, 11))' || die "python3 >= 3.11 required"
@@ -345,6 +360,27 @@ else
 </service-group>
 EOS
     put "$tmp" /etc/avahi/services/netkey.service 0644 root:root
+    rm -f "$tmp"
+fi
+# NetKey answers on IPv4 only, so the name must not lead to an IPv6 address. netkey/mdns.py tells computers that ask
+# for one that there is none: without that answer a Mac waits seconds before it opens the page.
+avahi_set() {   # SECTION KEY VALUE: one setting in avahi-daemon.conf; everything else stays as it is
+    if grep -Eq "^[#;]?[[:space:]]*$2=" "$tmp"; then
+        sed -Ei "s/^[#;]?[[:space:]]*$2=.*/$2=$3/" "$tmp"
+    else
+        sed -i "s/^\\[$1\\].*/&\\n$2=$3/" "$tmp"
+    fi
+}
+if [[ -f /etc/avahi/avahi-daemon.conf ]]; then
+    tmp=$(mktemp)
+    cat /etc/avahi/avahi-daemon.conf >"$tmp"
+    avahi_set server use-ipv6 no
+    avahi_set publish publish-aaaa-on-ipv4 no
+    if ! cmp -s "$tmp" /etc/avahi/avahi-daemon.conf; then
+        put "$tmp" /etc/avahi/avahi-daemon.conf 0644 root:root
+        systemctl try-restart avahi-daemon 2>/dev/null || true
+        sleep 2
+    fi
     rm -f "$tmp"
 fi
 systemctl enable -q --now avahi-daemon 2>/dev/null || warn "avahi-daemon did not start: $(hostname).local will not work"

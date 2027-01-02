@@ -65,6 +65,25 @@ EOF
     echo "users file: $(stat -c '%y' /var/lib/netkey/pap-users.json 2>/dev/null || echo missing)," \
          "applied: $(cat /var/lib/netkey/pap-synced.json 2>/dev/null || echo never)"
 
+    h "Name on the home network"
+    echo "own name: $(hostname), avahi: $(systemctl is-active avahi-daemon 2>/dev/null)"
+    python3 - <<'EOF'
+import json
+try:
+    n = json.load(open("/run/netkey-lan/status.json")).get("lan_name") or {}
+except (OSError, ValueError):
+    n = {}
+name, own, by = n.get("name"), n.get("own_name"), n.get("taken_by")
+print(f"announced as: {name}.local" if name else "not announced (avahi or the LAN service is not running)")
+if name and name != own:
+    print(f"  {own}.local is used by {by}" if by else f"  nobody has answered to {own}.local yet")
+EOF
+    for w in /sys/class/net/*/wireless; do
+        [[ -d $w ]] || continue
+        w=$(basename "$(dirname "$w")")
+        echo "$w: $(iw dev "$w" get power_save 2>/dev/null || echo 'power save unknown')"
+    done
+
     h "LAN party port"
     systemctl is-active netkey-lan.service 2>/dev/null | sed 's/^/service: /'
     python3 - <<'EOF'

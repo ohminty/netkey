@@ -32,6 +32,7 @@ from . import calls as cl
 from . import fileshare as fs
 from . import hubclient as hc
 from . import identity as ident
+from . import mdns
 from . import party as pt
 from . import protostats as ps
 from .config import apply_overrides, box_name
@@ -366,6 +367,7 @@ class LanDaemon:
         self.host_rt = {}            # member: link to the host
         self.uplink = Uplink(self)   # Wi-Fi uplink, automatic built-in Ethernet port, rescue hotspot
         self.calls = cl.CallService(self, run_dir, state_dir)   # modem calls: extensions and phone numbers
+        self.lan_name = mdns.NameKeeper(skip=(VETH_MAIN,))      # this box's NAME.local on the home network
 
     def stop(self, *_):
         self.stopping = True
@@ -871,7 +873,7 @@ class LanDaemon:
             host = f" The host shares its files with the party: \\\\{f[0]}\\{f[1]} (or {f[2]})." if f else ""
             return self.share_paused("This box is in someone else's party, so its PCs are on the host's network. "
                                      f"File sharing is back when the party ends.{host}")
-        want, errors = [], {}
+        want, errors, unavailable = [], {}, set()
         try:
             import pwd
             pwd.getpwnam(fs.SHARE_USER)
@@ -888,7 +890,10 @@ class LanDaemon:
             if os.path.exists(fs.NETATALK):
                 want.append("afp")
             else:
-                errors["afp"] = "netatalk is not installed (run the NetKey installer again, or sudo apt install netatalk)"
+                unavailable.add("afp")
+                errors["afp"] = ("This box can't share files with Macs this way: its system doesn't have the netatalk package. "
+                                 "64-bit Debian 12 doesn't offer it. On Debian 13, run the NetKey installer again. "
+                                 "Macs can use FTP, and Mac OS X can also use Windows file sharing.")
         ftp, web = bool(s["ftp"]), bool(s["web"])
         if ftp:
             import importlib.util
@@ -957,7 +962,8 @@ class LanDaemon:
             err = errors.get(key) or (None if running else next(
                 (self.share_errors[n] for n in {"smb": ("smbd", "nmbd", "dcerpcd"), "afp": ("afp",)}.get(key, ("files",))
                  if n in self.share_errors), None))
-            return {"enabled": enabled, "running": bool(running and enabled), "error": err if enabled else None}
+            return {"enabled": enabled, "running": bool(running and enabled), "error": err if enabled else None,
+                    "unavailable": enabled and key in unavailable}
         self.share_status = {"active": True, "paused": None, "address": a["gateway"], "name": fs.netbios_name(),
                              "share": fs.SHARE_NAME, "workgroup": s["workgroup"], "dir": s["dir"],
                              "writable": bool(s["writable"]),
@@ -2084,7 +2090,7 @@ class LanDaemon:
             "fileshare": self.share_status if state in ("up", "error") else dict(
                 self.share_status, active=False, paused=detail or "The retro-LAN port is not active"),
             "proto": self.proto_counters() if state == "up" else None, "proto_since": self.stats_since,
-            "phone": self.calls.status(),
+            "phone": self.calls.status(), "lan_name": self.lan_name.status(),
             "updated": time.time(), "pid": os.getpid(),
         }
         os.makedirs(self.run_dir, exist_ok=True)
@@ -2216,6 +2222,7 @@ class LanDaemon:
             self.calls.start()
         except OSError as e:
             log.error("lan: modem calls unavailable: %s", e)
+        self.lan_name.start()
         while not self.stopping:
             try:
                 self.step()
@@ -2227,6 +2234,7 @@ class LanDaemon:
         if self.agent:
             self.agent.stop()
         self.calls.stop()
+        self.lan_name.stop()
         self.teardown()
         self.write_status("stopped", "LAN service stopped")
         log.info("lan: stopped")

@@ -4244,6 +4244,7 @@ function shareSvcState(fsx, k) {
   const s = fsx && fsx[k];
   if (!fsx) return { cls: "pill-gray", text: "Unknown" };
   if (s && !s.enabled) return { cls: "pill-gray", text: "Off" };
+  if (s && s.unavailable) return { cls: "pill-gray", text: "Not available" };
   if (!fsx.active) return { cls: "pill-amber", text: "Paused" };
   if (s && s.error) return { cls: "pill-red", text: "Problem" };
   if (s && s.running) return { cls: "pill-green", text: "On" };
@@ -4286,6 +4287,7 @@ const ShareSettings = {
   },
   svcError(k) {
     const s = shareState() && shareState()[k];
+    if (s && s.unavailable) return html`<div class="banner banner-warn" role="status" data-key="err-${k}">${icon("info")}<span>${s.error}</span></div>`;
     return s && s.enabled && s.error ? html`<div class="banner banner-err" role="alert" data-key="err-${k}">${icon("alert")}<span>${s.error}</span></div>` : "";
   },
   actions: {

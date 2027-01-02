@@ -47,6 +47,7 @@ MGMT_CARRIER_LOSS_S = 3                 # management port without link this long
 MGMT_NO_IP_S = 90                       # management port with link but no address this long: decide again
                                         # (catches a cable moved faster than the carrier poll)
 WIFI_POLL_S = 5
+WIFI_AWAKE_S = 60                       # look this often whether the Wi-Fi chip went back to power saving
 BUILTIN_DRIVERS = ("smsc95xx", "lan78xx", "bcmgenet", "macb")   # Pi 1-3, 3B+, 4, 5 on-board Ethernet
 DHCP_PROBE_S = 3.0
 ETH_P_ALL = 0x0003
@@ -226,6 +227,7 @@ class Uplink:
         self.last_client = 0.0
         self.last_poll = 0.0
         self.wifi_info = {}
+        self.awake_for, self.awake_at = None, 0.0    # Wi-Fi connection power saving was last checked for, and when
         self.scan = {"at": None, "networks": []}
         self.status = {}
 
@@ -448,6 +450,22 @@ class Uplink:
             info["ssid"] = known[0]["ssid"]                         # the one it will join first
         self.wifi_info = info
 
+    def keep_awake(self, now):
+        """No Wi-Fi power saving: a sleeping chip answers late and misses the multicast questions for NAME.local.
+        The setting goes back to the driver's default with every new connection."""
+        conn = self.wifi_info.get("connection")
+        if not conn or conn == HOTSPOT_PROFILE or not shutil.which("iw") or \
+                conn == self.awake_for and now - self.awake_at < WIFI_AWAKE_S:
+            return
+        new, self.awake_for, self.awake_at = conn != self.awake_for, conn, now
+        if "save: on" not in self.run("iw", "dev", self.wifi, "get", "power_save", timeout=5).stdout:
+            return
+        r = self.run("iw", "dev", self.wifi, "set", "power_save", "off", timeout=5)
+        if r.returncode == 0:
+            log.info("lan: Wi-Fi power saving switched off")
+        elif new:
+            log.warning("lan: Wi-Fi power saving stays on: %s", (r.stderr or "").strip()[:200])
+
     def known_networks(self):
         """The saved Wi-Fi networks, preferred first: [{name, ssid, priority, used}]."""
         r = self.nm("-t", "-f", "NAME,TYPE,AUTOCONNECT-PRIORITY,TIMESTAMP", "connection", "show", timeout=10)
@@ -609,6 +627,7 @@ class Uplink:
         if now - self.last_poll >= WIFI_POLL_S:
             self.last_poll = now
             self.poll_wifi()
+            self.keep_awake(now)
             if self.hotspot != "on":
                 self.learn_home()
         self.hotspot_tick(now)

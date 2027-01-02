@@ -117,8 +117,15 @@ def local_midnight(now):
     return time.mktime((t.tm_year, t.tm_mon, t.tm_mday, 0, 0, 0, 0, 0, -1))
 
 
+def shown_hostname():
+    """What this box is called on the home network: NAME-2 when another device already uses NAME.local. An old status
+    counts too: avahi goes on announcing the name while the LAN service is busy or stopped."""
+    from . import lan
+    return ((lan.read_status(lan.RUN_DIR) or {}).get("lan_name") or {}).get("name") or socket.gethostname()
+
+
 def host_info():
-    info = {"hostname": socket.gethostname(), "uptime_s": None, "load": None, "mem_used_pct": None,
+    info = {"hostname": shown_hostname(), "uptime_s": None, "load": None, "mem_used_pct": None,
             "cpu_temp_c": None}
     try:
         with open("/proc/uptime") as f:
@@ -1226,7 +1233,7 @@ def make_handler(app, secure):
                     return self.error(403, "missing X-Requested-With header")
                 if path == "/api/session" and method == "GET":
                     authed = app.valid(self.token())
-                    return self.json(200, {"authenticated": authed, "hostname": socket.gethostname(),
+                    return self.json(200, {"authenticated": authed, "hostname": shown_hostname(),
                                            "demo": getattr(app, "demo", False),
                                            "must_change_password": authed and app.must_change_password()})
                 if path == "/api/login" and method == "POST":

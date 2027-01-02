@@ -112,7 +112,8 @@ The friend's machine hears `RING` and answers, and the two are connected as if b
   the fastest relay, and moves to another one if it goes down.
 - **Isolation:** the old PCs are on their own network, behind their own firewall, apart from your home network.
 - **File sharing:** Samba (SMB1), netatalk (AFP), FTP and HTTP, only for the old PCs' network.
-- **Runs on:** Raspberry Pi OS or Debian 12 and 13. Any PC with Debian and a spare network port works too.
+- **Runs on:** Raspberry Pi OS or Debian 12 and 13. Any PC with Debian and a spare network port works too. Mac file
+  sharing needs version 13 on 64-bit systems.
 
 </details>
 

@@ -26,6 +26,11 @@ rm -f /etc/systemd/system/netkey-modem.service \
       /etc/systemd/system/netkey-update.service /etc/systemd/system/netkey-update.path \
       /etc/systemd/system/netkey-diag.service /etc/systemd/system/netkey-diag.path \
       /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path
+if [[ -f /etc/avahi/avahi-daemon.conf ]]; then          # back to avahi's defaults: also announce an IPv6 address
+    sed -Ei -e 's/^use-ipv6=no$/use-ipv6=yes/' -e 's/^publish-aaaa-on-ipv4=no$/#publish-aaaa-on-ipv4=yes/' \
+        /etc/avahi/avahi-daemon.conf
+    systemctl try-restart avahi-daemon 2>/dev/null || true
+fi
 rm -f /usr/local/sbin/netkey-passreset
 rm -rf /opt/netkey /etc/systemd/system/netkey.target.wants
 if [[ -f /etc/ppp/pap-secrets ]]; then

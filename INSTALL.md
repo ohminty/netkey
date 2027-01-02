@@ -156,7 +156,8 @@ Unplug the Pi when its green light has stopped blinking. To turn it on again, pl
 | Problem | What to do |
 |---|---|
 | **`ssh` can't find `netkey.local`** | Wait a minute and try again. Still nothing? Find the Pi's address in your router's list of devices, and use that instead, for example `ssh pi@192.168.1.23`. |
-| **The browser can't open `netkey.local`** | Use the Pi's address from your router, for example `https://192.168.1.23`. Your computer must be on the same network as the Pi, not on a guest Wi-Fi. |
+| **The browser can't open `netkey.local`** | Use the Pi's address from your router, for example `https://192.168.1.23`. Your computer must be on the same network as the Pi, not on a guest Wi-Fi, and a VPN on it must be off. |
+| **`netkey.local` opens another box** | Two boxes have the same name. The second one is at **https://netkey-2.local**; its sign-in page shows its own address. To give it a name of its own, see *Two boxes in one home* below. |
 | **"Host key verification failed"** | You've set up the card again. Type `ssh-keygen -R netkey.local` and log in again. |
 | **The install stopped with an error** | Check that the Pi is online, then paste the command again. Running it twice is safe. |
 | **"dpkg was interrupted"** during the install | Type `sudo dpkg --configure -a`, wait until it's done, then paste the install command again. |
@@ -180,3 +181,4 @@ Still stuck? Write to [support@netkey.no](mailto:support@netkey.no) and tell us 
 - **Install without the one-line command:** download `netkey-<version>-install.sh` from
   [Releases](https://github.com/ohminty/netkey/releases), copy it to the Pi and run it with `sudo bash`.
 - **Works on:** Raspberry Pi OS or Debian 12 and 13, 32 or 64 bit. Any PC with Debian and a spare network port will do.
+  On 64-bit Debian 12 (Bookworm) there's no Mac file sharing, because that system doesn't have the program for it.
