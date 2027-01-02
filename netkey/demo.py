@@ -488,6 +488,62 @@ class DemoApp(App):
         threading.Thread(target=play, daemon=True).start()
         return out
 
+    SYSTEM = [("curl", "8.14.1-2+deb13u5", "8.14.1-2+deb13u7", True), ("libexpat1", "2.7.1-2", "2.7.1-2+deb13u1", True),
+              ("linux-image-rpi-v8", "1:6.18.50-1+rpt1", "1:6.18.60-1+rpt1", False),
+              ("openssl", "3.5.7-1~deb13u3+rpt1", "3.5.10-1~deb13u1+rpt1", True),
+              ("raspi-config", "20261026", "20261026+2", False), ("vim-tiny", "2:9.1.1230-2", "2:9.1.1230-2+deb13u2", True)]
+    system_restart = False
+
+    def system_brief(self):
+        from . import sysupdate as su, updater as up
+        if os.path.isdir(up.WORK_DIR) and not os.path.exists(os.path.join(up.WORK_DIR, su.INFO_FILE)):
+            self.system_found(self.SYSTEM)
+        return dict(super().system_brief(), restart=self.system_restart)
+
+    def system_found(self, packages):
+        from . import sysupdate as su, updater as up
+        up.write_json(os.path.join(up.WORK_DIR, su.INFO_FILE), {
+            "checked": time.time(), "tried": time.time(), "count": len(packages), "security": sum(p[3] for p in packages),
+            "kernel": bool(packages), "packages": [dict(zip(("name", "from", "to", "security"), p)) for p in packages]})
+
+    def request_system(self, data, ip=""):
+        """Simulated: the same windows, and nothing is installed."""
+        from . import updater as up
+        default = self.store.admin_is_default
+        self.store.admin_is_default = lambda: False             # the demo signs in as admin / admin
+        try:
+            out = super().request_system(data, ip)
+        finally:
+            self.store.admin_is_default = default
+
+        def play():
+            os.unlink(os.path.join(self.state_dir, up.REQUEST_FILE))
+            if data["action"] == "look":
+                time.sleep(3)
+                return self.system_found([] if self.system_restart else self.SYSTEM)
+            n, lines = len(self.SYSTEM), ["Reading package lists...", "Building dependency tree..."]
+            job = {"kind": "system", "target": f"{n} system updates", "by": "admin", "started": time.time()}
+
+            def say(state, message, percent=None, wait=1.0):
+                up.write_json(os.path.join(up.WORK_DIR, up.STATUS_FILE), dict(
+                    job, state=state, message=message, percent=percent, log=lines, updated=time.time()))
+                time.sleep(wait)
+            say("checking", "Looking at what is waiting", wait=2)
+            for percent in range(0, 101, 20):
+                say("downloading", "Downloading the updates", percent, .6)
+            for i, p in enumerate(self.SYSTEM):
+                lines.append(f"Setting up {p[0]} ({p[2]}) ...")
+                say("installing", f"Installing {p[0]}", round(100 * (i + 1) / n), 1.5)
+            say("verifying", "Checking that everything runs", wait=2)
+            self.system_restart = True
+            self.system_found([])
+            say("done", "The system is up to date", wait=0)
+            up.write_json(os.path.join(up.WORK_DIR, up.HISTORY_FILE), [{
+                "kind": "system", "to": job["target"], "by": "admin", "started": job["started"], "finished": time.time(),
+                "result": "updated", "message": "The system is up to date"}])
+        threading.Thread(target=play, daemon=True).start()
+        return out
+
     demo = True
 
     def request_power(self, data, ip=""):

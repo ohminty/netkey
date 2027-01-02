@@ -9,7 +9,8 @@ Wants=network-online.target
 Type=oneshot
 ExecStart=/usr/bin/python3 /opt/netkey/modem.py --config /etc/netkey/config.toml --update --state-dir /var/lib/netkey
 SyslogIdentifier=netkey-update
-TimeoutStartSec=75min
+# updater.py has its own time limits. Stopping a system update halfway would leave half-installed packages
+TimeoutStartSec=infinity
 # root: the installer writes system files and restarts services. Only reachable through netkey-update.path, which
 # the web GUI triggers with a version number after checking the admin password.
 PrivateTmp=yes

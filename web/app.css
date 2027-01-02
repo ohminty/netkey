@@ -1429,6 +1429,15 @@ a.file-name:hover, button.file-name:hover b { text-decoration: underline; }
 .upd-steps li.is-done .i { color: var(--accent); }
 .upd-prog .banner { margin: 6px 0 10px; }
 .upd-log { max-height: 220px; font-size: 11.5px; }
+.upd-bar { height: 8px; margin: 10px 0 12px; border-radius: 4px; background: var(--surface-3); overflow: hidden; }
+.upd-bar i { display: block; height: 100%; border-radius: 4px; background: var(--accent); transition: width .6s var(--ease); }
+.upd-bar.is-busy i { opacity: .35; animation: upd-busy 1.6s ease-in-out infinite alternate; }
+@keyframes upd-busy { to { opacity: .9; } }
+.sys-head { border-top: 1px solid var(--border); }
+.sys-list { margin: 12px 0 4px; }
+.sys-list summary { cursor: pointer; font-size: 13px; color: var(--text-2); }
+.sys-list .table-wrap { max-height: 260px; overflow: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.sys-list td.mono { font-size: 12px; overflow-wrap: anywhere; }
 
 /* phone numbers and modem calls (Modem page) */
 .phone-grid { align-items: start; }

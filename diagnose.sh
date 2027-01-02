@@ -18,7 +18,7 @@ line_numbers() { compgen -G '/etc/ppp/peers/netkey[0-9]*' | sed 's#.*/netkey##' 
 
 report() {
     h "NetKey"
-    echo "version $(cat /opt/netkey/VERSION 2>/dev/null || echo unknown), report made $(date -u '+%Y-%m-%d %H:%M UTC')"
+    echo "$([[ -d /usr/local/lib/netkey-image ]] && echo "NetKey Appliance (ready-made card), ")version $(cat /opt/netkey/VERSION 2>/dev/null || echo unknown), report made $(date -u '+%Y-%m-%d %H:%M UTC')"
 
     h "Health"
     uptime
@@ -35,6 +35,18 @@ report() {
     grep -E '^Model' /proc/cpuinfo
     /usr/sbin/pppd --version 2>&1 | head -1; nft --version; python3 --version
     stat -c 'pppd: %A %U:%G' /usr/sbin/pppd
+
+    h "System updates"
+    python3 - <<'EOF'
+import json
+try:
+    d = json.load(open("/var/lib/netkey-update/system.json"))
+    print("waiting: %s, security fixes among them: %s, last checked: %s, error: %s, restart needed since an update in this start: %s" % (
+        d.get("count"), d.get("security"), d.get("checked"), d.get("error"),
+        bool(d.get("restart")) and d["restart"] == open("/proc/sys/kernel/random/boot_id").read().strip()))
+except (OSError, ValueError):
+    print("not checked yet")
+EOF
 
     h "Lines (plug-and-play registry /var/lib/netkey/lines.json, $(line_numbers | wc -l) provisioned)"
     python3 - <<'EOF'

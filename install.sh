@@ -239,6 +239,7 @@ done
 if [[ -e /opt/netkey/selftest-party.sh ]]; then     # moved to the developer tools (netkey-dev/pitests) in 0.10.4
     rm -f /opt/netkey/selftest-party.sh; echo "    removed /opt/netkey/selftest-party.sh"
 fi
+[[ -d $SRC/tests ]] || rm -rf /opt/netkey/tests      # older releases installed the unit tests too
 ln -sfn /opt/netkey/netkey-passreset /usr/local/sbin/netkey-passreset     # forgot the GUI password: sudo netkey-passreset
 install -d -m 0750 -o root -g netkey /etc/netkey
 if [[ ! -f /etc/netkey/config.toml ]] || ((FORCE_CONFIG)); then
@@ -277,7 +278,8 @@ for u in netkey-modem.service netkey-web.service; do
 done
 install -d -m 0755 -o root -g root /var/lib/netkey-update      # click-to-update: status, history, installers
 for u in netkey-nat.service netkey-users.service netkey-users.path netkey-lan.service netkey-update.service \
-         netkey-update.path netkey-diag.service netkey-diag.path netkey-power.service netkey-power.path; do
+         netkey-update.path netkey-diag.service netkey-diag.path netkey-power.service netkey-power.path \
+         netkey-system.service netkey-system.timer; do
     put "$SRC/systemd/$u" "/etc/systemd/system/$u" 0644 root:root
 done
 put "$SRC/systemd/netkey.target" /etc/systemd/system/netkey.target 0644 root:root
@@ -335,8 +337,15 @@ systemd-analyze verify /etc/systemd/system/netkey-modem.service /etc/systemd/sys
     /etc/systemd/system/netkey-users.path /etc/systemd/system/netkey-lan.service \
     /etc/systemd/system/netkey-diag.service /etc/systemd/system/netkey-diag.path \
     /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path \
+    /etc/systemd/system/netkey-system.service /etc/systemd/system/netkey-system.timer \
     /etc/systemd/system/netkey.target 2>&1 | grep -v '^$' | sed 's/^/    /' || true
-if compgen -G "/opt/netkey/tests/test_*.py" >/dev/null; then
+# every part loads with this box's own Python and libraries; the unit tests run before a release, not here
+(cd /opt/netkey && runuser -u "$dry_user" -- python3 -B -c 'import importlib, pathlib
+parts = sorted(p.stem for p in pathlib.Path("netkey").glob("[a-z]*.py"))
+for p in parts:
+    importlib.import_module(f"netkey.{p}")
+print(f"    all {len(parts)} parts of NetKey load")') || die "NetKey does not run with this Python ($(python3 -V))"
+if compgen -G "/opt/netkey/tests/test_*.py" >/dev/null; then           # developer builds (netkey-dev/deploy-box.sh)
     (cd /opt/netkey && runuser -u "$dry_user" -- python3 -m unittest discover -s tests -q 2>&1 |
         awk '/^(FAIL|ERROR): / { print "    " $1, $2 } { a = b; b = c; c = $0 } END { print a; print b; print c }')
 fi
@@ -397,7 +406,7 @@ log "Enabling"
 sysctl -q -p /etc/sysctl.d/90-netkey-forwarding.conf
 systemctl daemon-reload
 units=(netkey.target netkey-nat.service netkey-modem.service netkey-web.service netkey-users.path netkey-lan.service
-       netkey-update.path netkey-diag.path netkey-power.path)
+       netkey-update.path netkey-diag.path netkey-power.path netkey-system.timer)
 systemctl enable -q "${units[@]}"
 if ((CHANGED)); then
     systemctl restart netkey.target

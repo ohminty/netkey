@@ -1,0 +1,12 @@
+[Unit]
+Description=Look for updates of the operating system once a day
+Documentation=file:///opt/netkey/README.md
+
+[Timer]
+# several turns a day, of which one does the work: a Pi is not always on, and it waits while someone plays
+OnBootSec=10min
+OnUnitActiveSec=3h
+RandomizedDelaySec=10min
+
+[Install]
+WantedBy=timers.target

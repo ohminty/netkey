@@ -7,13 +7,13 @@ PURGE=0
 [[ $EUID -eq 0 ]] || { echo "run as root" >&2; exit 1; }
 
 systemctl stop netkey.target netkey-nat.service netkey-modem.service netkey-web.service \
-    netkey-users.path netkey-users.service netkey-lan.service netkey-update.path netkey-diag.path netkey-power.path 2>/dev/null || true
+    netkey-users.path netkey-users.service netkey-lan.service netkey-update.path netkey-diag.path netkey-power.path netkey-system.timer 2>/dev/null || true
 [[ -x /opt/netkey/modem.py ]] && python3 /opt/netkey/modem.py --config /etc/netkey/config.toml \
     --lan-teardown 2>/dev/null || true
 rm -f /etc/NetworkManager/conf.d/90-netkey-lan.conf
 command -v nmcli >/dev/null && nmcli general reload conf 2>/dev/null || true
 systemctl disable netkey.target netkey-nat.service netkey-modem.service netkey-web.service \
-    netkey-users.path netkey-lan.service netkey-update.path netkey-diag.path netkey-power.path 2>/dev/null || true
+    netkey-users.path netkey-lan.service netkey-update.path netkey-diag.path netkey-power.path netkey-system.timer 2>/dev/null || true
 nft delete table inet netkey_lan 2>/dev/null || true
 nft delete table inet netkey_nat 2>/dev/null || true
 rm -f /etc/systemd/system/netkey-modem.service \
@@ -25,7 +25,8 @@ rm -f /etc/systemd/system/netkey-modem.service \
       /etc/systemd/system/netkey-lan.service /etc/avahi/services/netkey.service \
       /etc/systemd/system/netkey-update.service /etc/systemd/system/netkey-update.path \
       /etc/systemd/system/netkey-diag.service /etc/systemd/system/netkey-diag.path \
-      /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path
+      /etc/systemd/system/netkey-power.service /etc/systemd/system/netkey-power.path \
+      /etc/systemd/system/netkey-system.service /etc/systemd/system/netkey-system.timer
 if [[ -f /etc/avahi/avahi-daemon.conf ]]; then          # back to avahi's defaults: also announce an IPv6 address
     sed -Ei -e 's/^use-ipv6=no$/use-ipv6=yes/' -e 's/^publish-aaaa-on-ipv4=no$/#publish-aaaa-on-ipv4=yes/' \
         /etc/avahi/avahi-daemon.conf

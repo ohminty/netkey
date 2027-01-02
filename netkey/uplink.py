@@ -41,6 +41,8 @@ HOTSPOT_ADDR = "192.168.4.1/24"
 HOTSPOT_PASSWORD = "netkeyrescue"       # same on every box (documented); the hotspot only serves the rescue GUI
 HOTSPOT_AFTER_S = 300                   # no uplink this long -> hotspot (60 s when no Wi-Fi is configured yet)
 HOTSPOT_AFTER_UNCONFIGURED_S = 60
+HOTSPOT_AGAIN_S = 20                    # it did not start: try again this much later
+RADIO_AFTER_S = 10                      # no uplink this long -> Wi-Fi on, so that it is ready when the hotspot starts
 HOTSPOT_RETRY_S = 300                   # hotspot without clients: try the real uplink again this often
 RETRY_WINDOW_S = 60                     # how long a retry waits for the uplink before the hotspot returns
 MGMT_CARRIER_LOSS_S = 3                 # management port without link this long goes back to quarantine
@@ -583,6 +585,9 @@ class Uplink:
             self.nm("--wait", "40", "connection", "up", target["name"], "ifname", self.wifi, timeout=50)
         log.info("lan: rescue hotspot off%s", " (trying the uplink again)" if retry else "")
 
+    def hotspot_wait(self):
+        return HOTSPOT_AFTER_S if self.wifi_info.get("configured") else HOTSPOT_AFTER_UNCONFIGURED_S
+
     def hotspot_tick(self, now):
         if not self.wifi or not self.d.cfg["network"]["hotspot"]:
             if self.hotspot == "on":
@@ -595,10 +600,14 @@ class Uplink:
                 self.lost_since = None
                 return
             self.lost_since = self.lost_since or now
-            wait = HOTSPOT_AFTER_S if self.wifi_info.get("configured") else HOTSPOT_AFTER_UNCONFIGURED_S
+            wait = self.hotspot_wait()
             if now - self.lost_since >= wait:
                 if not self.start_hotspot():
-                    self.lost_since = now                  # try again after another wait
+                    self.lost_since = now - wait + HOTSPOT_AGAIN_S
+            elif now - self.lost_since >= RADIO_AFTER_S and now - self.last_radio >= 30 and \
+                    self.wifi_info.get("state") in (None, "unavailable"):
+                self.last_radio = now                      # a new Raspberry Pi OS keeps it off; it needs a few seconds
+                self.radio_on()
         elif self.hotspot == "on":
             if self.clients():
                 self.last_client = now
@@ -667,8 +676,7 @@ class Uplink:
             "hotspot": {"enabled": bool(self.d.cfg["network"]["hotspot"]) and bool(self.wifi), "state": self.hotspot,
                         "ssid": self.hotspot_ssid() if self.wifi else None, "address": HOTSPOT_ADDR.split("/")[0],
                         "clients": self.clients() if self.hotspot == "on" else 0,
-                        "after_s": HOTSPOT_AFTER_S if self.wifi_info.get("configured") else
-                        HOTSPOT_AFTER_UNCONFIGURED_S},
+                        "after_s": self.hotspot_wait()},
             "home": self.state.get("home"), "scan": self.scan,
         }
 
@@ -684,7 +692,12 @@ class Uplink:
         if not self.wifi:
             raise ValueError("This box has no Wi-Fi")
         if cmd == "wifi_scan":
+            if c.get("country"):                  # it decides which channels the scan may use
+                self.set_country(c["country"])
             self.radio_on()
+            if c.get("pause") and self.hotspot == "on":       # asked for at the box itself (console.py), not by someone
+                self.stop_hotspot()                           # on the hotspot; it comes back after a minute
+                self.lost_since = time.monotonic() - self.hotspot_wait() + HOTSPOT_AFTER_UNCONFIGURED_S
             nets = []
             for attempt in range(4):              # a radio that was just switched on needs a few seconds
                 r = self.nm("-t", "-f", "IN-USE,SSID,SIGNAL,SECURITY,FREQ", "device", "wifi", "list", "ifname",
@@ -726,6 +739,8 @@ class Uplink:
                 args = ["--wait", "45", "device", "wifi", "connect", ssid, "ifname", self.wifi, "name", WIFI_TRIAL]
                 if psk:
                     args[6:6] = ["password", psk]
+                if ssid not in [n["ssid"] for n in self.scan["networks"]]:
+                    args += ["hidden", "yes"]        # typed by hand: it is found only when asked for by name
                 r = self.nm(*args, timeout=60)
                 if r.returncode != 0:
                     self.nm("connection", "delete", WIFI_TRIAL, timeout=15)

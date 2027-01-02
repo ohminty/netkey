@@ -563,12 +563,16 @@ const skelRows = (rows, cols) => html`${Array.from({ length: rows }, () => html`
 const segmented = (items, current, attrs = "", cls = "", label = "") => html`<div class="seg ${cls}" role="group" aria-label="${label}">${items.map((it) =>
   html`<button type="button" ${raw(attrs)} data-value="${it.value}" aria-pressed="${String(String(current) === String(it.value))}" ${it.disabled ? raw("disabled") : ""} title="${it.title || ""}">${it.label}</button>`)}</div>`;
 
+const nOf = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
+// a box made from the ready-made card is a "NetKey Appliance"; on someone's own Pi it is just NetKey
+const product = () => (S.session && S.session.appliance ? "NetKey Appliance" : "NetKey");
 // chrome (sidebar, chips, banners)
 function renderChrome() {
   const st = S.status, sess = S.session || {};
   const host = (st && st.host && st.host.hostname) || sess.hostname || "";
   $("#brand-host").textContent = (st && st.box_name) || host;
-  $("#side-version").textContent = st && st.version ? `NetKey ${st.version}` : "";
+  $("#side-version").textContent = st && st.version ? `${product()} ${st.version}` : "";
+  $("#brand-name").textContent = product();
   const demo = (st && st.service && st.service.demo) || sess.demo;
   const sum = st && st.summary;
   patch($("#top-chips"), html`
@@ -594,13 +598,19 @@ function renderChrome() {
     banners.push(html`<div class="banner ${up.required ? "banner-warn" : ""}" role="status" data-key="upd-${up.latest}">${icon(up.required ? "alert" : "download")}<span><b>${up.required ? `Update required: NetKey ${up.latest}` : `NetKey ${up.latest} is available.`}</b> <span class="muted">${up.required ? `The cloud hub needs a newer version than ${up.current} for parties.` : `This box runs ${up.current}. Nothing updates by itself.`}</span></span>
       <button type="button" class="btn btn-sm btn-primary" data-action="update-now">Update now</button><button type="button" class="btn btn-sm btn-ghost" data-action="update-howto">Show command</button>${up.required ? "" : html`<button type="button" class="btn btn-sm btn-ghost" data-action="update-later">Hide</button>`}</div>`);
   }
-  const job = st && st.update_job;
-  if (job && UPDATE_RUNNING.includes(job.state)) {
-    banners.push(html`<div class="banner" role="status" data-key="upd-run">${spinner()}<span><b>Updating to NetKey ${job.target || ""}…</b> <span class="muted">${job.message || ""}</span></span><button type="button" class="btn btn-sm" data-action="update-progress">Show progress</button></div>`);
+  const sys = st && st.system, job = st && st.update_job, running = job && UPDATE_RUNNING.includes(job.state);
+  if (sys && !running && currentName === "dashboard") {
+    if (sys.restart) banners.push(html`<div class="banner" role="status" data-key="sys-restart">${icon("reset")}<span><b>Restart the box to finish the system updates.</b> <span class="muted">Until then, parts of the old version are still in use.</span></span>
+      <button type="button" class="btn btn-sm btn-primary" data-action="power-restart">Restart</button></div>`);
+    else if (sys.count && sys.security !== 0 && nowS() - Number(store.get("system-later", 0)) > 7 * 86400) banners.push(html`<div class="banner" role="status" data-key="sys-wait">${icon("lock")}<span><b>${sys.security ? `${nOf(sys.security, "security update")} for the system ${sys.security === 1 ? "is" : "are"} waiting for your approval.` : `${nOf(sys.count, "system update")} ${sys.count === 1 ? "is" : "are"} waiting for your approval.`}</b> <span class="muted">Nothing installs by itself.</span></span>
+      <button type="button" class="btn btn-sm btn-primary" data-action="system-install">Review</button><button type="button" class="btn btn-sm btn-ghost" data-action="system-later" title="Hide this for a week">Hide</button></div>`);
+  }
+  if (running) {
+    banners.push(html`<div class="banner" role="status" data-key="upd-run">${spinner()}<span><b>${job.kind === "system" ? "Updating the system…" : `Updating to NetKey ${job.target || ""}…`}</b> <span class="muted">${job.message || ""}</span></span><button type="button" class="btn btn-sm" data-action="update-progress">Show progress</button></div>`);
   } else if (job && ["done", "failed", "rolled_back"].includes(job.state) && job.updated && nowS() - job.updated < 6 * 3600
              && currentName === "dashboard" && updateSeen() !== String(job.updated)) {
     const ok = job.state === "done";
-    banners.push(html`<div class="banner ${ok ? "" : "banner-warn"}" role="status" data-key="upd-end">${icon(ok ? "check" : "alert")}<span><b>${ok ? `Updated to NetKey ${job.target}.` : job.state === "rolled_back" ? `The update to ${job.target} failed; ${job.from} was put back.` : `The update to ${job.target} failed.`}</b> <span class="muted">${ok ? "" : job.message || ""}</span></span>
+    banners.push(html`<div class="banner ${ok ? "" : "banner-warn"}" role="status" data-key="upd-end">${icon(ok ? "check" : "alert")}<span><b>${job.kind === "system" ? (ok ? `Installed ${job.target}.` : "The system updates were not installed.") : ok ? `Updated to NetKey ${job.target}.` : job.state === "rolled_back" ? `The update to ${job.target} failed; ${job.from} was put back.` : `The update to ${job.target} failed.`}</b> <span class="muted">${ok ? "" : job.message || ""}</span></span>
       <button type="button" class="btn btn-sm btn-ghost" data-action="update-progress">Details</button><button type="button" class="btn btn-sm btn-ghost" data-action="update-seen" data-t="${job.updated}">Dismiss</button></div>`);
   }
   if (!S.online) banners.push(html`<div class="banner banner-warn" role="status">${spinner()}<span><b>Connection lost.</b> <span class="muted">Retrying… the values below may be stale.</span></span></div>`);
@@ -3715,7 +3725,7 @@ function updateNowDialog(u) {
     initialFocus: busy ? ".modal-foot [data-close]" : '[type="submit"]',
     onSubmit: async () => {
       await api("/api/update/install", { method: "POST", body: { version: u.latest, force: !!busy } });
-      setTimeout(() => updateProgressDialog(), 50);
+      setTimeout(() => updateProgressDialog("netkey"), 50);
     },
   });
 }
@@ -3726,11 +3736,12 @@ function followEnded() {
   following = Math.max(0, following - 1);
   if (!following && signedOut) { signedOut = false; onUnauthorized(); }
 }
-function updateProgressDialog() {
+function updateProgressDialog(kind = ((S.status && S.status.update_job) || {}).kind) {
   let timer = 0, lost = 0, done = false;
   following++;
+  const system = kind === "system";
   const m = openModal({
-    title: "Updating NetKey", iconName: "download", wide: true,
+    title: system ? "Updating the system" : "Updating NetKey", iconName: "download", wide: true,
     body: html`<div class="upd-prog" aria-live="polite"><p class="muted">Starting…</p></div>`,
     foot: html`<span class="spacer"></span><button type="button" class="btn" data-close>Close</button>`,
     onClose: () => { clearTimeout(timer); followEnded(); },
@@ -3740,16 +3751,19 @@ function updateProgressDialog() {
   const show = (job, extra = "") => {
     if (!m.el.isConnected) return;
     const was = box.querySelector("details"), log = was && was.querySelector("pre"), bad = ["failed", "rolled_back"].includes(job.state);
-    const open = was && !(bad && !ended) ? was.open : bad, focused = !!was && was.contains(document.activeElement);
+    const open = was && !(bad && !ended) ? was.open : bad || system, focused = !!was && was.contains(document.activeElement);
     const top = log && log.scrollTop + log.clientHeight < log.scrollHeight - 8 ? log.scrollTop : null;     // null: follow the end
     ended = bad;
     const order = UPDATE_STEPS.map((x) => x[0]), at = job.state === "rolling_back" || job.state === "rolled_back" ? order.indexOf("verifying") : order.indexOf(job.state);
     const steps = UPDATE_STEPS.map(([k, label], i) => html`<li class="${i < at || job.state === "done" ? "is-done" : i === at ? "is-now" : ""}">${i < at || job.state === "done" ? icon("check", "i-sm") : i === at && !["failed", "rolled_back"].includes(job.state) ? spinner() : html`<span class="dot"></span>`}${label}</li>`);
-    const end = job.state === "done" ? html`<div class="banner" role="status">${icon("check")}<span><b>Updated to NetKey ${job.target}.</b> Reload to use the new version.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Reload</button></div>`
+    const end = system && job.state === "done" ? html`<div class="banner" role="status">${icon("check")}<span><b>${job.message || "The system is up to date"}.</b> ${done && last.restart ? "Restart the box to finish; you choose when." : ""}</span>${last.restart ? html`<button type="button" class="btn btn-sm btn-primary" data-action="power-restart">Restart</button>` : ""}</div>`
+      : job.state === "done" ? html`<div class="banner" role="status">${icon("check")}<span><b>Updated to NetKey ${job.target}.</b> Reload to use the new version.</span><button type="button" class="btn btn-sm btn-primary" data-action="reload-page">Reload</button></div>`
       : job.state === "rolled_back" ? html`<div class="banner banner-warn" role="alert">${icon("alert")}<span><b>The update failed; NetKey ${job.from} was put back.</b> ${job.message || ""}</span></div>`
       : job.state === "failed" ? html`<div class="banner banner-err" role="alert">${icon("alert")}<span><b>Not updated.</b> ${job.message || ""}</span></div>` : "";
     box.innerHTML = String(html`<ol class="upd-steps">${steps}</ol>${end}${extra}
       ${job.message && !end ? html`<p class="muted">${job.message}</p>` : ""}
+      ${system && !end ? html`<div class="upd-bar ${job.percent == null ? "is-busy" : ""}" role="progressbar" aria-label="Progress of this step" aria-valuemin="0" aria-valuemax="100" ${job.percent == null ? "" : raw(`aria-valuenow="${Number(job.percent)}"`)}><i style="width:${job.percent == null ? 100 : Number(job.percent)}%"></i></div>
+        <p class="faint" style="font-size:12.5px">Don't unplug the box. You can close this window; the updates go on.</p>` : ""}
       ${(job.log || []).length ? html`<details ${open ? raw("open") : ""}><summary>Details</summary><pre class="upd-notes upd-log">${(job.log || []).join("\n")}</pre></details>` : ""}`);
     const now = box.querySelector("details");
     if (!now) return;
@@ -3767,9 +3781,14 @@ function updateProgressDialog() {
       }
       const d = await r.json();
       last = d.job; lost = 0;
-      show(d.job);
       done = ["done", "failed", "rolled_back"].includes(d.job.state);
-      if (done) { refreshStatus(); return; }
+      if (system && done) last.restart = await api("/api/system-updates").then((s) => s.restart, () => false);
+      show(last);
+      if (done) {
+        await refreshStatus();
+        if (current === Settings) current.render();          // the Software card
+        return;
+      }
     } catch {
       lost++;
       show(last, html`<p class="muted">${spinner()} The box is restarting its services; reconnecting…</p>`);
@@ -3777,6 +3796,32 @@ function updateProgressDialog() {
     if (m.el.isConnected) timer = setTimeout(poll, lost ? 4000 : 2000);
   };
   poll();
+}
+// updates of the operating system: what waits, then the same progress window
+async function systemDialog() {
+  const job = S.status && S.status.update_job;
+  if (job && UPDATE_RUNNING.includes(job.state)) return updateProgressDialog();
+  let d;
+  try { d = await api("/api/system-updates"); } catch (e) { return toastErr(e, "Could not load the list of updates"); }
+  const repair = !d.count && d.interrupted;
+  if (!d.count && !repair) return toast("No system updates are waiting", { detail: "Check again on the Settings page." });
+  const st = S.status || {}, p = partyState() || {};
+  const busy = p.role && p.role !== "standalone" ? "This box is in a LAN party. The updates can slow it down or interrupt it."
+    : st.summary && st.summary.busy ? "A modem line is in a call. The updates can slow it down or interrupt it." : "";
+  openModal({
+    title: repair ? "Repair the system" : `Install ${nOf(d.count, "system update")}`, iconName: "download", wide: true,
+    body: html`${repair ? html`<p>An earlier installation was cut short, for example by a power cut. This finishes it.</p>` : html`<p>${d.security ? html`<b>${d.security === d.count ? (d.count === 1 ? "It fixes" : "All of them fix") : d.security === 1 ? "One of them fixes" : `${d.security} of them fix`} security problems.</b> ` : ""}They come from the makers of the Pi's system, not from NetKey.${d.kernel ? " A new Linux kernel is among them." : ""} Your settings and files are kept.</p>`}
+      <p>This takes some minutes, or up to an hour on the oldest Pis. <b>Don't unplug the box while it works.</b> Afterwards it needs a restart, and you choose when.</p>
+      ${busy ? html`<div class="banner banner-warn" role="alert">${icon("alert")}<span>${busy}</span></div>` : ""}
+      ${repair ? "" : html`<details class="sys-list"><summary>Show what gets installed</summary><div class="table-wrap"><table class="table"><thead><tr><th>Package</th><th>Now</th><th>New</th></tr></thead><tbody>${d.packages.map((x) => html`<tr>
+        <td class="mono">${x.name}${x.security ? html` <span class="pill pill-amber no-dot">Security</span>` : ""}</td><td class="mono">${x.from}</td><td class="mono">${x.to}</td></tr>`)}</tbody></table></div></details>`}`,
+    foot: html`<button type="button" class="btn" data-close>Cancel</button><button type="submit" class="btn btn-primary">${busy ? "Install anyway" : repair ? "Repair now" : "Install now"}</button>`,
+    initialFocus: busy ? ".modal-foot [data-close]" : '[type="submit"]',
+    onSubmit: async () => {
+      await api("/api/system-updates", { method: "POST", body: { action: "install", force: !!busy } });
+      setTimeout(() => updateProgressDialog("system"), 50);
+    },
+  });
 }
 function updateDismissed() { try { return localStorage.getItem(UPDATE_KEY) || ""; } catch { return ""; } }
 function updateDialog(u) {
@@ -3951,7 +3996,29 @@ function powerProgressDialog(off) {
   timer = setTimeout(poll, 4000);
 }
 
-function softwareCard(u, busy) {
+function systemSection(d, busy) {
+  if (!d) return "";
+  busy = busy || d.looking;
+  const pill = d.restart ? html`<span class="pill pill-amber">Restart needed</span>`
+    : d.security ? html`<span class="pill pill-amber">${nOf(d.security, "security update")} waiting</span>`
+    : d.count ? html`<span class="pill pill-blue">${nOf(d.count, "update")} waiting</span>`
+    : d.checked ? html`<span class="pill pill-green">Up to date</span>` : html`<span class="pill pill-gray">Not checked yet</span>`;
+  return html`<div class="card-head sys-head">${icon("lock")}<h3 id="h-sys">Operating system</h3><span class="sub">Raspberry Pi's own system, under NetKey. The box looks for updates once a day, and you approve them.</span><span class="spacer"></span>${pill}</div>
+    <div class="readonly-grid">
+      <div><small>Updates waiting</small><b>${d.count == null ? "—" : d.count}</b></div>
+      <div><small>Security fixes</small><b>${d.count == null ? "—" : d.security == null ? "Unknown" : d.security}</b></div>
+      <div><small>Last checked</small><b>${d.checked ? relTime(d.checked) : "—"}</b></div>
+    </div>
+    ${d.error ? html`<p class="card-note">${icon("info", "i-sm")}The last check did not work: ${d.error}</p>` : ""}
+    ${d.interrupted && !d.restart ? html`<p class="card-note warn-note">${icon("alert", "i-sm")}An earlier installation was cut short, for example by a power cut. ${d.count ? "Installing the updates repairs it too." : "Repair it to be able to install updates."}</p>` : ""}
+    <div class="card-pad row wrap" style="gap:8px;padding-top:4px">
+      <button type="button" class="btn ${busy ? "is-busy" : ""}" data-action="system-check" ${busy ? raw("disabled") : ""}>${icon("reset")}Check now</button>
+      ${d.count || d.interrupted ? html`<button type="button" class="btn ${d.restart ? "" : "btn-primary"}" data-action="system-install">${icon("download")}${d.count ? "Review and install" : "Repair"}</button>` : ""}
+      ${d.restart ? html`<button type="button" class="btn btn-primary" data-action="power-restart">${icon("reset")}Restart to finish</button>` : ""}
+    </div>`;
+}
+
+function softwareCard(u, busy, sysBusy) {
   const cur = (u && u.current) || (S.status && S.status.version) || "—";
   const state = !u ? html`<span class="pill pill-gray">Not checked yet</span>`
     : u.required ? html`<span class="pill pill-amber">Update required</span>`
@@ -3960,7 +4027,7 @@ function softwareCard(u, busy) {
   return html`<section class="card" aria-labelledby="h-sw" data-key="sw-card">
     <div class="card-head">${icon("download")}<h3 id="h-sw">Software</h3><span class="sub">The box asks the cloud hub for new releases a few times a day. Updating is up to you.</span><span class="spacer"></span>${state}</div>
     <div class="readonly-grid">
-      <div><small>This box</small><b class="mono">${cur}</b></div>
+      <div><small>This box</small><b>${product()} <span class="mono">${cur}</span></b></div>
       <div><small>Latest release</small><b class="mono">${(u && u.latest) || "—"}</b></div>
       <div><small>Last checked</small><b>${u && u.checked ? relTime(u.checked) : "—"}</b></div>
     </div>
@@ -3972,6 +4039,7 @@ function softwareCard(u, busy) {
       <button type="button" class="btn ${u && u.available ? "btn-ghost" : ""}" data-action="update-howto">${u && u.available ? "Update manually" : "How to update"}</button>
       <button type="button" class="btn btn-ghost" data-action="update-history">Update history</button>
     </div>
+    ${systemSection(S.status && S.status.system, sysBusy)}
   </section>`;
 }
 
@@ -4042,6 +4110,10 @@ const Settings = {
         ${mod ? html`<span class="s-meta">Default: <code>${showVal(s, cfg.defaults[k])}</code><button type="button" class="btn-link" data-action="setting-reset" data-key="${k}">${icon("reset", "i-sm")}Reset</button></span>` : ""}
       </div></div>`;
   },
+  update() {               // the Software card shows the box's status, which can arrive after the settings, and change later
+    const now = JSON.stringify([S.status.update, S.status.system]);
+    if (now !== this.software) { this.software = now; this.render(); }
+  },
   render() {
     const cfg = this.cfg;
     if (!cfg) {
@@ -4090,7 +4162,7 @@ const Settings = {
           <div><small>Web port</small><b>${ro["web.port"] ?? "—"}</b></div>
         </div>
       </section>
-      ${softwareCard(S.status && S.status.update, this.checking)}
+      ${softwareCard(S.status && S.status.update, this.checking, this.sysChecking)}
       ${backupCard(this.diagBusy)}
       ${powerCard()}
       <section class="card" aria-labelledby="h-pw">
@@ -4850,7 +4922,7 @@ async function route() {
   if (name === "users" || name === "calls") $$('#tabbar [data-route="modem"]').forEach((t) => t.setAttribute("aria-current", "page"));
   if (["smb", "mac", "ftp", "web"].includes(name)) $$('#nav [data-route="files"], #tabbar [data-route="files"]').forEach((t) => t.setAttribute("aria-current", "page"));
   $("#page-title").textContent = current.title;
-  document.title = `${current.title} · NetKey${S.session && S.session.hostname ? " · " + S.session.hostname : ""}`;
+  document.title = `${current.title} · ${product()}${S.session && S.session.hostname ? " · " + S.session.hostname : ""}`;
   view.innerHTML = "";
   window.scrollTo(0, 0);
   current.mount();
@@ -4927,7 +4999,8 @@ function showLogin(msg) {
   $("#setpw-form").hidden = true;
   S.setpwCurrent = null;
   $("#login-host").textContent = (S.session && S.session.hostname) || "this box";
-  document.title = "Sign in · NetKey";
+  $("#login-title").textContent = product();
+  document.title = `Sign in · ${product()}`;
   $("#login-error").textContent = msg || "";
   const pw = $("#login-password"), user = $("#login-username");
   pw.value = "";
@@ -4950,7 +5023,7 @@ function showSetPassword(knownPassword) {
   form.hidden = false;
   $("#setpw-current-field").hidden = !!S.setpwCurrent;
   $("#setpw-error").textContent = "";
-  document.title = "Set password · NetKey";
+  document.title = `Set password · ${product()}`;
   setTimeout(() => (S.setpwCurrent ? $("#setpw-new") : $("#setpw-current")).focus(), 30);
 }
 onPasswordRequired = () => { if (!S.setpwCurrent && $("#setpw-form").hidden) showSetPassword(null); };
@@ -4964,6 +5037,32 @@ function startApp() {
   renderChrome();
   route();
   refreshStatus();
+  offerShellLogin();
+}
+// A box made with the NetKey card has a command line login with a random password. Who starts it without a screen has
+// never seen it, so it is shown here until someone says they saved it. Other boxes have none to show.
+async function offerShellLogin() {
+  let login;
+  try { ({ login } = await api("/api/shell-login")); } catch { return; }
+  if (!login || !S.authed) return;
+  const host = /^192\.168\.4\.1$|^localhost$/.test(location.hostname) ? `${S.session.hostname}.local` : location.hostname;
+  const ssh = `ssh ${login.username}@${host}`;
+  const row = (name, value) => html`<div class="upd-cmd"><small class="faint">${name}</small><code class="mono">${value}</code>
+    <button type="button" class="btn btn-sm" data-copy="${value}" aria-label="Copy ${name.toLowerCase()}">${icon("copy")}Copy</button></div>`;
+  const m = openModal({
+    title: "Save your command line password", iconName: "key",
+    body: html`<p>This box made its own password for the Pi's command line. You don't need it to use NetKey, but keep it somewhere safe: it is not shown again after this.</p>
+      <div>${row("User name", login.username)}${row("Password", login.password)}${row("With SSH", ssh)}</div>
+      <p class="faint">With a screen and keyboard on the box, press F12 and sign in there.</p>`,
+    foot: html`<button type="button" class="btn" data-close>Show it next time</button>
+      <button type="submit" class="btn btn-primary">I have saved it</button>`,
+    initialFocus: "[data-copy]",
+    onSubmit: async () => { await api("/api/shell-login", { method: "DELETE" }); },
+  });
+  m.el.addEventListener("click", async (e) => {
+    const b = e.target.closest("[data-copy]");
+    if (b) toast((await copyText(b.dataset.copy)) ? "Copied" : "Could not copy: select it and copy by hand");
+  });
 }
 onUnauthorized = () => {
   if (!S.authed) return;
@@ -5074,11 +5173,37 @@ const ACTIONS = {
     openModal({
       title: "Update history", iconName: "download", wide: true,
       body: d.history.length ? html`<div class="table-wrap"><table class="table"><thead><tr><th>When</th><th>Update</th><th>Result</th><th>By</th></tr></thead><tbody>${d.history.map((h) => html`<tr>
-          <td class="nowrap">${h.finished ? relTime(h.finished) : "—"}</td><td class="mono nowrap">${h.from || "?"} → ${h.to || "?"}</td>
+          <td class="nowrap">${h.finished ? relTime(h.finished) : "—"}</td>${h.kind === "system" ? html`<td class="nowrap">${h.to}</td>` : html`<td class="mono nowrap">${h.from || "?"} → ${h.to || "?"}</td>`}
           <td><span class="pill ${res[h.result] || "pill-gray"} no-dot">${h.result}</span>${h.message && h.result !== "updated" ? html`<span class="sub" style="white-space:normal">${h.message}</span>` : ""}</td><td>${h.by || ""}</td></tr>`)}</tbody></table></div>`
         : html`<p class="muted">No updates from the web page yet.</p>`,
       foot: html`<span class="spacer"></span><button type="button" class="btn btn-primary" data-close>Done</button>`,
     });
+  },
+  "system-install"() { systemDialog(); },
+  "system-later"() { store.set("system-later", String(Math.floor(nowS()))); renderChrome(); },
+  async "system-check"() {
+    const v = current;
+    if (v !== Settings) return;
+    v.sysChecking = true; v.render();
+    try {
+      const was = ((S.status && S.status.system) || {}).tried || 0;
+      await api("/api/system-updates", { method: "POST", body: { action: "look" } });
+      let d;
+      for (let i = 0; i < 150; i++) {                      // a Pi 1 needs a few minutes
+        await new Promise((r) => setTimeout(r, 2000));
+        d = await api("/api/system-updates");
+        if ((d.tried || 0) !== was && !d.looking) break;
+        if (current !== v) break;
+      }
+      if (S.status) S.status.system = d;
+      if (current === v) {
+        if ((d.tried || 0) === was) toast("The box is still looking for updates", { detail: "The Settings page shows the result when it is done." });
+        else toast(d.error ? "Could not check for system updates" : d.count ? `${nOf(d.count, "system update")} waiting` : "The system is up to date", { detail: d.error || "" });
+      }
+      renderChrome();
+    } catch (e) { if (e.status !== 401) toastErr(e, "Could not check for system updates"); }
+    v.sysChecking = false;
+    if (current === v) v.render();
   },
   "update-later"() {
     const u = S.status && S.status.update;

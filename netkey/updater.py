@@ -1,4 +1,5 @@
 """Click-to-update (root, netkey-update.service): installs a newer NetKey release when an admin asks in the GUI.
+It also runs the updates of the operating system that an admin asks for (sysupdate.py).
 
 Never automatic. The web GUI (user netkey) can't install anything: it only writes a request, the version and nothing
 else, to /var/lib/netkey/update-request.json when a signed-in admin asks. netkey-update.path starts this
@@ -32,7 +33,8 @@ import urllib.error
 import urllib.request
 from urllib.parse import quote, urlsplit
 
-from . import store
+from . import store, sysupdate
+from .config import is_appliance
 
 log = logging.getLogger("netkey")
 
@@ -150,6 +152,8 @@ def busy(lan_run, modem_run, now):
 
 
 class Updater:
+    Error = UpdateError
+
     def __init__(self, cfg, state_dir, work_dir=WORK_DIR, opt=OPT, lan_run="/run/netkey-lan", modem_run="/run/netkey",
                  fetch=fetch_https, offered=None, now=time.time, min_free=MIN_FREE_BYTES):
         self.cfg, self.state_dir, self.work_dir, self.opt = cfg, state_dir, work_dir, opt
@@ -172,7 +176,8 @@ class Updater:
     def record(self, result, message):
         path = os.path.join(self.work_dir, HISTORY_FILE)
         hist = read_json(path) or []
-        hist.insert(0, {"from": self.job.get("from"), "to": self.job.get("target"), "by": self.job.get("by"),
+        hist.insert(0, {"kind": self.job.get("kind"),
+                        "from": self.job.get("from"), "to": self.job.get("target"), "by": self.job.get("by"),
                         "started": self.job.get("started"), "finished": self.now(), "result": result,
                         "message": message})
         write_json(path, hist[:HISTORY_MAX])
@@ -206,15 +211,16 @@ class Updater:
             d = None
         if not isinstance(d, dict):
             return None
-        version, when = str(d.get("version") or ""), d.get("requested")
-        if not parse_version(version) or not isinstance(when, (int, float)):
+        version, when, system = str(d.get("version") or ""), d.get("requested"), d.get("system")
+        if not (system in sysupdate.ACTIONS if "system" in d else parse_version(version)) or \
+                not isinstance(when, (int, float)):
             log.warning("update: ignoring a malformed request")
             return None
         if not 0 <= self.now() - when <= REQUEST_MAX_AGE_S:
             log.warning("update: ignoring a request from %s s ago", int(self.now() - when))
             return None
         by = re.sub(r"[^A-Za-z0-9_.@-]", "", str(d.get("by") or ""))[:32]
-        return {"version": version, "force": d.get("force") is True, "by": by or "admin"}
+        return {"version": version, "system": system, "force": d.get("force") is True, "by": by or "admin"}
 
     # ---- checks before anything is changed
     def hub_offered(self, current):
@@ -312,7 +318,14 @@ class Updater:
         return None
 
     # ---- the whole job
-    def run(self):
+    def system(self):
+        return sysupdate.SystemUpdates(self, appliance=is_appliance())
+
+    def run(self, look=False):
+        """look: not a request but the daily look at the system's updates."""
+        if look:
+            os.makedirs(self.work_dir, mode=0o755, exist_ok=True)
+            return self.system().look_when_due()
         os.makedirs(self.work_dir, mode=0o755, exist_ok=True)
         lock = open(os.path.join(self.work_dir, "lock"), "w")
         try:
@@ -324,11 +337,18 @@ class Updater:
             req = self.take_request()
             if not req:
                 return 0
+            if req["system"] == "look":
+                lock.close()
+                return self.system().look()
             cur = self.installed()
             self.lines = []
             self.job = {"target": req["version"], "from": cur, "by": req["by"], "started": self.now(),
                         "force": req["force"]}
+            if req["system"]:
+                self.job.update(target="system updates", kind="system")
             try:
+                if req["system"]:
+                    return self.system().install(req["force"])
                 return self.update(req, cur)
             except UpdateError as e:
                 self.say(f"Not updated: {e}")
@@ -413,10 +433,12 @@ def read_progress(work_dir=WORK_DIR, state_dir=None):
     """For the web GUI: the current or last update job, and the history."""
     job = read_json(os.path.join(work_dir, STATUS_FILE)) or {"state": "idle"}
     if state_dir and os.path.exists(os.path.join(state_dir, REQUEST_FILE)) and job.get("state") not in RUNNING:
-        job = {"state": "queued", "message": "Waiting for the updater to start"}
+        system = (read_json(os.path.join(state_dir, REQUEST_FILE)) or {}).get("system")
+        if system != "look":
+            job = {"state": "queued", "message": "Waiting for the updater to start", "kind": system and "system"}
     return {"job": job, "history": read_json(os.path.join(work_dir, HISTORY_FILE)) or []}
 
 
-def run(cfg, state_dir):
+def run(cfg, state_dir, look=False):
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s", stream=sys.stderr)
-    return Updater(cfg, state_dir).run()
+    return Updater(cfg, state_dir).run(look)

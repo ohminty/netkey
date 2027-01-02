@@ -299,6 +299,14 @@ def clean_box_name(name):
     return "".join(ch for ch in str(name or "") if ch.isalnum() or ch in "-_. ")[:32].strip()
 
 
+CARD_DIR = "/usr/local/lib/netkey-image"      # only on a memory card written from the ready-made NetKey image
+
+
+def is_appliance():
+    """A "NetKey Appliance": the ready-made card, where NetKey looks after the whole system. Not someone's own Pi."""
+    return os.path.isdir(CARD_DIR)
+
+
 def box_name(cfg):
     """The name other boxes see: the GUI/config name, else the hostname."""
     return clean_box_name(cfg["box"]["name"]) or clean_box_name(socket.gethostname()) or "NetKey"

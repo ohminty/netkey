@@ -56,6 +56,9 @@ switch or hub that can do 10 Mbit.
    **Using Wi-Fi?** Don't connect any network cables yet.
 3. Plug in the power and **wait 5 minutes**. An older Pi can need 10. Don't unplug it while it works.
 
+**Have a monitor connected?** It shows how far the setup is, and then the address to open. With a keyboard too, you can do
+step 3's Wi-Fi part right there: press **F2**, choose your country and your Wi-Fi, and type its password.
+
 > **What's it doing?** The first time it starts, the box sets itself up and makes its own secret keys. They're made on your
 > box and never leave it, and no two boxes have the same ones.
 
@@ -76,6 +79,9 @@ so let it through: click *Advanced* (in Safari *Show Details*) and then the link
 
 1. Open **https://netkey.local** in the browser on your normal computer.
 2. Sign in with user name **admin** and password **admin**, and choose your own password.
+
+**Save the command line password.** After you've chosen your own password, NetKey shows another one, for the Pi's command
+line. You may never need it, but it's only shown until you click **I have saved it**.
 
 **Last thing, both ways:** click **Settings**, type a **Box name** and click **Save**. It's the name your friends see.
 
@@ -169,6 +175,13 @@ Wi-Fi, because it's already online.
 **Updating:** NetKey tells you on its web page when a new version is out. Click **Update now** and confirm. The box does the
 rest and keeps all your settings. If the new version doesn't start properly, the box goes back to the old one by itself.
 
+**Updating the Pi's system:** the box looks for updates of Raspberry Pi OS once a day. When security updates are waiting, the
+Dashboard says so. Click **Review** and then **Install now**, and don't unplug the box while it works. It asks you to restart
+it afterwards.
+
+**Using the command line** on a box made from the card: press **F12** on a keyboard connected to the box, or type
+`ssh pi@netkey.local` on another computer. The user is **pi**, with the password NetKey showed you.
+
 **Turning it off:** don't just pull the plug, that can damage the memory card. Go to **Settings → Power**, click **Shut
 down** and confirm. Unplug the Pi when its green light has stopped blinking. To turn it on again, plug it back in.
 
@@ -191,7 +204,7 @@ down** and confirm. Unplug the Pi when its green light has stopped blinking. To 
 | **Nothing works after 15 minutes** | Unplug the Pi, put the card in your computer and look for `netkey-setup-failed.txt`. If it's there, send it to [support@netkey.no](mailto:support@netkey.no). If not, write the card again. |
 | **`netkey.local` opens another box** | You have two boxes at home. The second one is at **https://netkey-2.local**, and its sign-in page shows its own address. |
 | **The Pi restarts or drops out** | The power supply is probably too weak. Use the official one and a short cable. |
-| **You forgot your NetKey password** | Turn off the Pi and put the card in your computer. Make an empty file called `netkey-reset.txt` on the drive named `bootfs`, and start the Pi with the card again. The login is **admin** / **admin**. |
+| **You forgot your NetKey password** | Turn off the Pi and put the card in your computer. Make an empty file called `netkey-reset.txt` on the drive named `bootfs`, and start the Pi with the card again. The login is **admin** / **admin**, and the box makes a new command line password. |
 | **The box lost its Wi-Fi** | After 5 minutes it makes its own Wi-Fi again, **NetKey-XXXX**. Join it as in step 3 and pick the right network. |
 
 **Playing**

@@ -126,6 +126,8 @@ def main():
                    help="network uplink: status | scan | connect SSID [PASSWORD] [country=NO] | forget")
     p.add_argument("--update", action="store_true",
                    help="(root, netkey-update.service) install the release an admin asked for in the GUI")
+    p.add_argument("--system-updates", action="store_true",
+                   help="(root, netkey-system.timer) look for updates of the operating system, once a day")
     p.add_argument("--power", action="store_true",
                    help="(root) restart or shut down as asked for in the web GUI (netkey-power.service)")
     p.add_argument("--sync-pap-secrets", action="store_true",
@@ -157,9 +159,9 @@ def main():
         share = None if args.lan_share is None else args.lan_share == "on"
         return lan.run(base, args.state_dir, interface=args.lan_interface, once=args.lan_once, share=share,
                        netns=args.lan_netns, run_dir=run_dir)
-    if args.update:
+    if args.update or args.system_updates:
         from netkey import updater
-        return updater.run(base, args.state_dir)
+        return updater.run(base, args.state_dir, look=args.system_updates)
     if args.power:
         from netkey import power
         return power.run(args.state_dir)

@@ -24,7 +24,7 @@ from . import fileshare as fs
 from . import protostats as ps
 from . import status as st
 from .config import (MODES, SETTINGS, apply_overrides, box_name, check_setting, clean_box_name, client_ip, get_setting,
-                     line_mode)
+                     is_appliance, line_mode)
 from .store import Store, read_json, write_atomic, write_json_atomic
 
 log = logging.getLogger("netkey")
@@ -109,6 +109,7 @@ def version_newer(a, b):
 LIVE_POINTS = 15 * 60 // SAMPLE_S
 RANGES = {"1h": (3600, 60), "24h": (86400, 600), "7d": (7 * 86400, 3600)}
 COOKIE = "netkey_session"
+SHELL_LOGIN = "shell-login.json"    # in the state folder, only on a box that made its own command line login (the card)
 LOGIN_WINDOW_S, LOGIN_MAX_FAILS = 300, 8
 
 
@@ -278,6 +279,28 @@ class App:
     def must_change_password(self):
         """The factory login admin / admin must be replaced before anything else (not in the demo)."""
         return not getattr(self, "demo", False) and self.store.admin_is_default()
+
+    def shell_login(self):
+        """The command line login a NetKey card made for itself: who starts the box without a screen has not seen it.
+        None on other boxes, and once someone has confirmed here that they saved it."""
+        d = read_json(os.path.join(self.state_dir, SHELL_LOGIN))
+        if not isinstance(d, dict) or not all(isinstance(d.get(k), str) and d[k] for k in ("user", "password")):
+            return None
+        return {"username": d["user"], "password": d["password"]}
+
+    def hide_shell_login(self):
+        """The box is someone's now: its own screen stops showing the command line password."""
+        login = self.shell_login()
+        if login:
+            write_json_atomic(os.path.join(self.state_dir, SHELL_LOGIN),
+                              {"user": login["username"], "password": login["password"], "screen": False}, mode=0o600)
+
+    def forget_shell_login(self):
+        try:
+            os.unlink(os.path.join(self.state_dir, SHELL_LOGIN))
+            log.info("web: the command line password was shown and is deleted here")
+        except FileNotFoundError:
+            pass
 
     def valid(self, token):
         with self.lock:
@@ -481,7 +504,7 @@ class App:
         """The current or last update job, short (for every status poll)."""
         from . import updater as up
         j = up.read_progress(up.WORK_DIR, self.state_dir)["job"]
-        return {k: j.get(k) for k in ("state", "target", "from", "message", "updated")}
+        return {k: j.get(k) for k in ("state", "target", "from", "message", "updated", "kind", "percent")}
 
     def update_progress(self):
         from . import updater as up
@@ -505,6 +528,40 @@ class App:
                            "by": self.store.admin_user()}, mode=0o640)
         log.warning("web: admin %s (%s) asked to update to NetKey %s%s", self.store.admin_user(), ip, version,
                     " (during a party or call)" if data.get("force") is True else "")
+        return self.update_progress()
+
+    # ---- updates of the operating system: found once a day, installed when an admin asks (sysupdate.py, root)
+    def system_brief(self):
+        from . import power as pw, sysupdate as su, updater as up
+        try:
+            return su.brief(up.WORK_DIR, pw.boot_id(), time.time())
+        except OSError:                             # not a Linux box (the demo)
+            return su.brief(up.WORK_DIR, None, time.time())
+
+    def system_updates(self):
+        """GET /api/system-updates: the numbers, and the waiting packages by name."""
+        from . import sysupdate as su, updater as up
+        d = read_json(os.path.join(up.WORK_DIR, su.INFO_FILE)) or {}
+        return dict(self.system_brief(), packages=d.get("packages") or [])
+
+    def request_system(self, data, ip=""):
+        """POST /api/system-updates {action: install|look, force}. Only the word gets through, no package names."""
+        from . import sysupdate as su, updater as up
+        action = data.get("action")
+        if not isinstance(action, str) or action not in su.ACTIONS:
+            raise ValueError("action must be install or look")
+        if self.store.admin_is_default():
+            raise ApiRefusal(403, "Change the default admin password first (Settings).")
+        if not os.path.isdir(up.WORK_DIR):
+            raise ApiRefusal(503, "This box can't update its system yet: install NetKey again with the update command.")
+        if up.read_progress(up.WORK_DIR, self.state_dir)["job"].get("state") in up.RUNNING:
+            raise ApiRefusal(409, "An update is already running.")
+        write_json_atomic(os.path.join(self.state_dir, up.REQUEST_FILE),
+                          {"system": action, "force": data.get("force") is True, "requested": time.time(),
+                           "by": self.store.admin_user()}, mode=0o640)
+        if action == "install":
+            log.warning("web: admin %s (%s) asked to install the system's updates%s", self.store.admin_user(), ip,
+                        " (during a party or call)" if data.get("force") is True else "")
         return self.update_progress()
 
     # ---- restart and shut down: the GUI only asks; netkey-power.service (root) does it (power.py)
@@ -865,7 +922,7 @@ class App:
             "box_name": box_name(cfg),
             "lan": self.lan_status(),
             "network": self.net_brief(),
-            "update": self.update_brief(), "update_job": self.update_job(),
+            "update": self.update_brief(), "update_job": self.update_job(), "system": self.system_brief(),
         }
 
     def protocols(self, rng):
@@ -1234,7 +1291,7 @@ def make_handler(app, secure):
                 if path == "/api/session" and method == "GET":
                     authed = app.valid(self.token())
                     return self.json(200, {"authenticated": authed, "hostname": shown_hostname(),
-                                           "demo": getattr(app, "demo", False),
+                                           "demo": getattr(app, "demo", False), "appliance": is_appliance(),
                                            "must_change_password": authed and app.must_change_password()})
                 if path == "/api/login" and method == "POST":
                     return self.api_login()
@@ -1336,6 +1393,10 @@ def make_handler(app, secure):
                 return self.json(200, app.check_update())
             if res == "update" and arg == "install" and method == "POST":
                 return self.json(200, app.request_update(self.body(), self.client_address[0]))
+            if res == "system-updates" and not arg and method == "GET":
+                return self.json(200, app.system_updates())
+            if res == "system-updates" and not arg and method == "POST":
+                return self.json(200, app.request_system(self.body(), self.client_address[0]))
             if res == "update" and arg == "progress" and method == "GET":
                 return self.json(200, app.update_progress())
             if res == "power" and arg is None and method == "POST":
@@ -1349,6 +1410,10 @@ def make_handler(app, secure):
                         return self.error(504, "The LAN service did not answer. Is netkey-lan running?")
                     return self.json(200 if out["result"]["ok"] else 400,
                                      dict(out, error=None if out["result"]["ok"] else out["result"]["message"]))
+            if res == "shell-login" and arg is None and method in ("GET", "DELETE"):
+                if method == "DELETE":
+                    app.forget_shell_login()
+                return self.json(200, {"login": app.shell_login()})
             if res == "password" and method == "PUT":
                 data = self.body()
                 if not app.store.check_admin_password(str(data.get("current", ""))):
@@ -1361,6 +1426,7 @@ def make_handler(app, secure):
                 if new:
                     app.store.set_admin_password(new)        # validates first, so nothing half-applied
                     app.logout_others(self.token())
+                    app.hide_shell_login()
                 if user is not None:
                     app.store.set_admin_user(user)
                 return self.json(200, {"ok": True, "username": app.store.admin_user(),

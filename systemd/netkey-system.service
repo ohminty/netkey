@@ -1,0 +1,15 @@
+[Unit]
+Description=Look for updates of the operating system (installing them is up to an admin in the web GUI)
+Documentation=file:///opt/netkey/README.md
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 /opt/netkey/modem.py --config /etc/netkey/config.toml --system-updates --state-dir /var/lib/netkey
+SyslogIdentifier=netkey-update
+TimeoutStartSec=45min
+# it reads long package lists: never in the way of a game
+Nice=19
+CPUWeight=10
+IOSchedulingClass=idle
+PrivateTmp=yes

@@ -87,7 +87,8 @@ NetKey is the network, not the games. Bring your own.
 - **Internet for the old PC**, if you want it. It's off until you turn it on.
 - **A modem and a phone number.** Machines with a serial port, like the Amiga and Atari ST, can call each other or dial up
   to the internet.
-- **Updates with one click.** NetKey tells you on its web page when a new version is out.
+- **Updates with one click**, for NetKey and for the Pi's own system. The web page tells you when there are any, and
+  nothing installs without your OK.
 
 ## Why does it work with old games?
 
@@ -124,7 +125,8 @@ The friend's machine hears `RING` and answers, and the two are connected as if b
 - **Isolation:** the old PCs are on their own network, behind their own firewall, apart from your home network.
 - **File sharing:** Samba (SMB1), netatalk (AFP), FTP and HTTP, only for the old PCs' network.
 - **The card:** Raspberry Pi OS Lite with NetKey on top, for every Raspberry Pi from the 1 to the 5. Each box makes its own
-  keys the first time it starts, so none are on the card. SSH is off.
+  keys and its own command line password the first time it starts, so none are on the card. SSH is on, for your home
+  network only: the old PCs and your party guests can't reach it.
 - **Runs on:** Raspberry Pi OS or Debian 12 and 13. Any PC with Debian and a spare network port works too. Mac file
   sharing needs version 13 on 64-bit systems.
 
